@@ -1,0 +1,4 @@
+exp_id,model,val_logloss,val_logloss_testlike,test_logloss
+E001,template_logreg,1.7907,1.73,1.7525
+E002,uniform,2.6391,2.6391,2.6391
+E003,transition_table,1.8386,1.7753,1.8071
