@@ -1,0 +1,29 @@
+# Data: graders download the CSVs themselves (see README)
+data/*.csv
+data/**/*.parquet
+
+# Python / notebooks
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# Model checkpoints and large outputs
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+*.joblib
+*.npy
+*.npz
+results/predictions/
+results/rollouts/
+
+# Cluster job logs
+logs/
+
+# OS / editor
+.DS_Store
+.dist/
+.vscode/
