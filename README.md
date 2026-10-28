@@ -17,7 +17,8 @@ data/eventflow_test.csv
 data/eventflow_test_labels.csv
 ```
 
-Another location can be used by setting `EVENTFLOW_DATA_DIR`.
+Another location can be used by setting `EVENTFLOW_DATA_DIR`. To check that you have the same data
+version, run `cd data && sha256sum -c CHECKSUMS.sha256` (the checksum file is still to be added).
 
 ## Setup
 
@@ -32,7 +33,8 @@ pip install -r requirements.txt
 python -m src.run_baselines --config configs/baselines.yaml   # uniform, transition table, template LR
 ```
 
-_Full pipeline (features, models, final predictions, rollouts): to be added._
+_Full pipeline: `run_all.sh` will execute the numbered notebooks in `notebooks/` in order (features,
+models, final predictions, rollouts). To be added._
 
 On the MBZUAI cluster the same commands run through `slurm/run.sbatch`, which creates the venv on
 first use:

@@ -1,0 +1,20 @@
+# DECISIONS
+
+Agreed 2026-10-28. One line of justification each; details in `PLAN.md`.
+
+| # | Topic | Decision | Why |
+|---|---|---|---|
+| 1 | Team | Solo for now (Beibarys owns everything); module split in PLAN.md if members join | Spec requires 2–3 members, so team status must be confirmed with the instructor |
+| 2 | Time | Deadline more than 4 weeks away; 5–10 h/week (about 25–50 h in total) | Enough for the full plan if the GRU and Transformer share one training loop |
+| 3 | Compute | mbzuai-hpc via `sbatch`; deep models on a GPU, everything else on CPU nodes | Already set up and working; the Mac only edits code and runs git |
+| 4 | Language and framework | Python 3.12, PyTorch (version pinned after a GPU driver check), LightGBM, scikit-learn | 3.12 is the cluster default; PyTorch is the course default and makes custom sampling loops easy |
+| 5 | Workflow | Numbered notebooks are the main workflow; shared functions live in `src/` and are imported | Notebooks carry the story for the report and oral exam; `src/` avoids copying code between them |
+| 6 | Reproducibility | `run_all.sh` executes the notebooks in order with `nbconvert` (plus an sbatch wrapper); fixed seeds | One command regenerates everything from the raw CSVs, with no manual steps |
+| 7 | Tracking | `experiments/experiment_log.csv` (one row per experiment) plus `experiments/runs/<id>.json` (full config, per-fold scores) | Lives in git, readable by graders, and every report number traces back to a row |
+| 8 | Validation | 5-fold CV grouped by `sequence_id`; score 5 frozen cutoffs per validation sequence with prefix length uniform in 90–220; deep tuning on fold 0, final comparison on all 5 folds | Matches the test task (one prediction per system at 90–220 events) and is less noisy than one split |
+| 9 | Models | LightGBM on engineered history features; GRU; causal Transformer | Classical vs learned summary, then recurrence vs attention: three genuinely different ways to use the history |
+| 10 | Generation | Event + time gap: a GRU with an event softmax and a log-normal mixture over the gap; ancestral sampling; event-only as fallback | Gap length depends on the event type (EDA), and it enables the timing diagnostic |
+| 11 | Data | CSVs stay out of git; README says where to put them; `data/CHECKSUMS.sha256` for verification | The 439 MB train file exceeds GitHub's 100 MB limit, and graders already have the data |
+| 12 | Publishing | Push to a `setup` branch; the owner creates or merges `main` | Never push to `main` directly |
+| 13 | Test labels | Scored only for the three sanity baselines and once per final model at the end | Spec §3.1; keeps model selection honest |
+| 14 | AI-use disclosure | Handled by the owner according to the course policy | Owner's choice |

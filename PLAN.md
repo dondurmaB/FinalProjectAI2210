@@ -1,7 +1,7 @@
 # PLAN: EventFlow
 
-Starting direction, based on the spec and `notebooks/01_eda.ipynb`. Open choices are settled in
-`DECISIONS.md`; this file is updated to match.
+Starting direction, based on the spec and `notebooks/01_eda.ipynb`. Choices were settled on
+2026-10-28 and are recorded in `DECISIONS.md`; this file matches them.
 
 ## 1. Validation strategy
 
@@ -147,7 +147,12 @@ One factor at a time, on the final pipeline, with the CV protocol:
 6. Generative analysis.
 7. One test evaluation of the final models; error analysis; report and slides; oral-exam rehearsal.
 
-Suggested split for three people (everyone reviews every PR and must be able to explain all of it):
-**A**: validation harness, features, LightGBM, ablations · **B**: GRU, generation study ·
-**C**: Transformer, calibration, error analysis. Report sections follow ownership; slides are
-shared.
+Currently solo, so one person owns everything. Rough budget at 5–10 h/week over more than 4 weeks:
+milestones 2–3 in week 1, milestone 4 in weeks 2–3, milestones 5–6 in week 4, milestone 7 in the
+final week. If teammates join, split as **A**: validation harness, features, LightGBM, ablations
+· **B**: GRU, generation study · **C**: Transformer, calibration, error analysis. Everyone still
+reviews and must be able to explain all of it.
+
+**Workflow** (DECISIONS #5–6): one numbered notebook per stage: `02_validation`,
+`03_lightgbm`, `04_gru`, `05_transformer`, `06_ablations`, `07_generation`, `08_final_test`.
+Shared code lives in `src/`, and `run_all.sh` executes the notebooks in order on the cluster.
