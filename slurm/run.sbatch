@@ -22,6 +22,7 @@ if [ ! -f "$stamp" ] || [ "$(cat "$stamp")" != "$want" ]; then
     echo "$want" > "$stamp"
 fi
 source .venv/bin/activate
+export PYTHONUNBUFFERED=1  # stream progress into the log
 
 echo "host $(hostname) | commit $(git rev-parse --short HEAD 2>/dev/null || echo none) | $*"
 "$@"
