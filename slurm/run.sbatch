@@ -14,9 +14,11 @@ cd "${SLURM_SUBMIT_DIR:-$(dirname "$0")/..}"
 stamp=.venv/.requirements.sha
 want=$(sha256sum requirements.txt | cut -d' ' -f1)
 if [ ! -f "$stamp" ] || [ "$(cat "$stamp")" != "$want" ]; then
-    python3 -m venv .venv
-    .venv/bin/pip install --quiet --upgrade pip
-    .venv/bin/pip install --quiet -r requirements.txt
+    # The cluster's python3 has no ensurepip, so the venv is created without pip and the
+    # system pip installs pip into it first.
+    python3 -m venv --without-pip .venv
+    python3 -m pip --python .venv/bin/python install --quiet --upgrade pip
+    .venv/bin/python -m pip install --quiet -r requirements.txt
     echo "$want" > "$stamp"
 fi
 source .venv/bin/activate
