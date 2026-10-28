@@ -1,0 +1,242 @@
+{
+ "constant_columns": [],
+ "const_within_sequence": [
+  "sequence_id",
+  "device_family",
+  "firmware_channel"
+ ],
+ "train_length_quantiles": {
+  "0.05": 126.0,
+  "0.25": 152.0,
+  "0.5": 185.0,
+  "0.75": 219.0,
+  "0.95": 244.0
+ },
+ "test_prefix_quantiles": {
+  "0.05": 96.0,
+  "0.25": 120.0,
+  "0.5": 155.0,
+  "0.75": 188.0,
+  "0.95": 212.0
+ },
+ "n_classes": 14,
+ "JS_next_all_vs_testlike": 0.0014030516682657541,
+ "JS_train_current_testlike_vs_test_last": 0.001656287844984018,
+ "ngram_logloss_testlike": {
+  "0": 2.1681,
+  "1": 1.7752,
+  "2": 1.6749,
+  "3": 1.6513,
+  "4": 1.7046,
+  "5": 1.7921
+ },
+ "missing": {
+  "vibration_probe_b": {
+   "missing": 0.0157,
+   "P(miss | prev miss)": 0.0156,
+   "I(miss; next)": 0.0,
+   "I(miss; next | event)": 0.0001
+  },
+  "load_reading": {
+   "missing": 0.0156,
+   "P(miss | prev miss)": 0.017,
+   "I(miss; next)": 0.0,
+   "I(miss; next | event)": 0.0001
+  },
+  "vibration_reading": {
+   "missing": 0.0156,
+   "P(miss | prev miss)": 0.0144,
+   "I(miss; next)": 0.0,
+   "I(miss; next | event)": 0.0001
+  },
+  "coolant_flow": {
+   "missing": 0.0156,
+   "P(miss | prev miss)": 0.017,
+   "I(miss; next)": 0.0,
+   "I(miss; next | event)": 0.0001
+  },
+  "temp_probe_b": {
+   "missing": 0.0156,
+   "P(miss | prev miss)": 0.0163,
+   "I(miss; next)": 0.0,
+   "I(miss; next | event)": 0.0001
+  },
+  "power_draw": {
+   "missing": 0.0155,
+   "P(miss | prev miss)": 0.0156,
+   "I(miss; next)": 0.0,
+   "I(miss; next | event)": 0.0001
+  },
+  "control_signal": {
+   "missing": 0.0155,
+   "P(miss | prev miss)": 0.0155,
+   "I(miss; next)": 0.0,
+   "I(miss; next | event)": 0.0001
+  },
+  "temperature_reading": {
+   "missing": 0.0154,
+   "P(miss | prev miss)": 0.0152,
+   "I(miss; next)": 0.0,
+   "I(miss; next | event)": 0.0001
+  },
+  "pressure_reading": {
+   "missing": 0.0154,
+   "P(miss | prev miss)": 0.0155,
+   "I(miss; next)": 0.0,
+   "I(miss; next | event)": 0.0001
+  },
+  "acoustic_level": {
+   "missing": 0.0127,
+   "P(miss | prev miss)": 0.0136,
+   "I(miss; next)": 0.0,
+   "I(miss; next | event)": 0.0001
+  },
+  "efficiency_estimate": {
+   "missing": 0.0126,
+   "P(miss | prev miss)": 0.0116,
+   "I(miss; next)": 0.0,
+   "I(miss; next | event)": 0.0001
+  },
+  "telemetry_ch_4": {
+   "missing": 0.0126,
+   "P(miss | prev miss)": 0.0115,
+   "I(miss; next)": 0.0,
+   "I(miss; next | event)": 0.0001
+  },
+  "telemetry_ch_3": {
+   "missing": 0.0126,
+   "P(miss | prev miss)": 0.0115,
+   "I(miss; next)": 0.0,
+   "I(miss; next | event)": 0.0001
+  },
+  "telemetry_ch_2": {
+   "missing": 0.0126,
+   "P(miss | prev miss)": 0.0135,
+   "I(miss; next)": 0.0,
+   "I(miss; next | event)": 0.0001
+  },
+  "telemetry_ch_1": {
+   "missing": 0.0124,
+   "P(miss | prev miss)": 0.0129,
+   "I(miss; next)": 0.0,
+   "I(miss; next | event)": 0.0001
+  }
+ },
+ "gap_median": 0.9560500000000012,
+ "burstiness_B_median": -0.16447556841308603,
+ "log_gap_lag1_autocorr": 0.09989885019452614,
+ "info_beyond_event": {
+  "prev_event (2nd-order)": 0.1085,
+  "coolant_flow": 0.0295,
+  "vibration_reading": 0.028,
+  "vibration_probe_b": 0.026,
+  "event_index": 0.0179,
+  "efficiency_estimate": 0.0172,
+  "temperature_reading": 0.0156,
+  "dt_prev_mean10": 0.0136,
+  "temp_probe_b": 0.0132,
+  "load_reading": 0.008,
+  "dt_prev": 0.0079,
+  "power_draw": 0.0073,
+  "pressure_reading": 0.0059,
+  "control_signal": 0.0057,
+  "severity": 0.005,
+  "acoustic_level": 0.0024,
+  "ambient_index": 0.0014,
+  "telemetry_ch_2": 0.0014,
+  "telemetry_ch_4": 0.0008,
+  "telemetry_ch_3": 0.0008,
+  "device_family": 0.0008,
+  "telemetry_ch_1": 0.0007,
+  "shift_code": 0.0007,
+  "operator_group": 0.0003,
+  "firmware_channel": 0.0003,
+  "subsystem": 0.0
+ },
+ "top_sensor_correlations": {
+  "vibration_reading~vibration_probe_b": 0.796,
+  "coolant_flow~efficiency_estimate": 0.612,
+  "temperature_reading~temp_probe_b": 0.611,
+  "load_reading~power_draw": 0.598,
+  "temperature_reading~coolant_flow": -0.456,
+  "temp_probe_b~coolant_flow": -0.416,
+  "temperature_reading~power_draw": 0.413,
+  "temp_probe_b~power_draw": 0.389,
+  "vibration_reading~efficiency_estimate": -0.388,
+  "vibration_probe_b~efficiency_estimate": -0.381
+ },
+ "sensor_quality": {
+  "load_reading": {
+   "repeat_prev_value": 0.0,
+   "robust_|z|>6": 0.001
+  },
+  "temperature_reading": {
+   "repeat_prev_value": 0.0,
+   "robust_|z|>6": 0.0013
+  },
+  "temp_probe_b": {
+   "repeat_prev_value": 0.0,
+   "robust_|z|>6": 0.001
+  },
+  "vibration_reading": {
+   "repeat_prev_value": 0.0,
+   "robust_|z|>6": 0.0005
+  },
+  "vibration_probe_b": {
+   "repeat_prev_value": 0.0,
+   "robust_|z|>6": 0.0005
+  },
+  "pressure_reading": {
+   "repeat_prev_value": 0.0,
+   "robust_|z|>6": 0.0025
+  },
+  "power_draw": {
+   "repeat_prev_value": 0.0,
+   "robust_|z|>6": 0.0015
+  },
+  "coolant_flow": {
+   "repeat_prev_value": 0.0,
+   "robust_|z|>6": 0.0006
+  },
+  "control_signal": {
+   "repeat_prev_value": 0.0,
+   "robust_|z|>6": 0.0037
+  },
+  "ambient_index": {
+   "repeat_prev_value": 0.0,
+   "robust_|z|>6": 0.0
+  },
+  "efficiency_estimate": {
+   "repeat_prev_value": 0.0,
+   "robust_|z|>6": 0.0
+  },
+  "acoustic_level": {
+   "repeat_prev_value": 0.0,
+   "robust_|z|>6": 0.0
+  },
+  "telemetry_ch_1": {
+   "repeat_prev_value": 0.0,
+   "robust_|z|>6": 0.0
+  },
+  "telemetry_ch_3": {
+   "repeat_prev_value": 0.0,
+   "robust_|z|>6": 0.0
+  },
+  "telemetry_ch_4": {
+   "repeat_prev_value": 0.0,
+   "robust_|z|>6": 0.0
+  },
+  "telemetry_ch_2": {
+   "repeat_prev_value": 0.0,
+   "robust_|z|>6": 0.0
+  }
+ },
+ "probe_disagreement_temperature_reading": {
+  "rate": 0.00556661624983492,
+  "p_big_given_prev_big": 0.15472263868065966
+ },
+ "probe_disagreement_vibration_reading": {
+  "rate": 0.006714492056649582,
+  "p_big_given_prev_big": 0.14113254511512136
+ }
+}
