@@ -1,0 +1,22 @@
+# Sanity-check baselines (experiments E001-E003).
+seed: 2210
+
+validation:
+  scheme: group_holdout        # template split: 20% of sequences held out
+  val_fraction: 0.2
+  # Also score validation rows whose prefix length is in the test range (90-250 events).
+  testlike_prefix: [90, 250]
+
+models:
+  E001:
+    name: template_logreg
+    params: {max_iter: 400}
+  E002:
+    name: uniform
+    params: {}
+  E003:
+    name: transition_table
+    params: {alpha: 1.0}
+
+# Test labels are scored here only because these are the spec's sanity-check baselines.
+evaluate_on_test: true
