@@ -14,10 +14,11 @@ COLUMNS = [
 
 
 def git_commit() -> str:
-    """Short hash of HEAD, with '-dirty' if there are uncommitted changes to tracked files."""
+    """Short hash of HEAD, with '-dirty' if tracked code differs from it (outputs are ignored)."""
     try:
         sha = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=REPO_ROOT, text=True).strip()
-        dirty = subprocess.call(["git", "diff", "--quiet", "HEAD"], cwd=REPO_ROOT) != 0
+        outputs = [":!experiments", ":!results", ":!notebooks"]
+        dirty = subprocess.call(["git", "diff", "--quiet", "HEAD", "--", ".", *outputs], cwd=REPO_ROOT) != 0
         return sha + ("-dirty" if dirty else "")
     except (OSError, subprocess.CalledProcessError):
         return "unknown"
