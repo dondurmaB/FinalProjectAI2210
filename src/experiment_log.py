@@ -36,6 +36,10 @@ def git_commit() -> str:
         return "unknown"
 
 
+# Commit at process start: a pull during a long run must not relabel that run.
+COMMIT_AT_START = git_commit()
+
+
 def write_run_json(row: dict, details: dict | None = None) -> dict:
     """Write experiments/runs/<exp_id>.json (row + host + Slurm job + details). Returns the completed row.
 
@@ -44,7 +48,7 @@ def write_run_json(row: dict, details: dict | None = None) -> dict:
     unknown = set(row) - set(COLUMNS)
     if unknown:
         raise KeyError(f"Unknown log columns: {unknown}")
-    row = {"date": datetime.date.today().isoformat(), "git_commit": git_commit(), **row}
+    row = {"date": datetime.date.today().isoformat(), "git_commit": COMMIT_AT_START, **row}
     record = {**row, "host": socket.gethostname(), "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
               "details": details or {}}
     RUNS_DIR.mkdir(exist_ok=True)
