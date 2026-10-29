@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Regenerate every reported result from the raw CSVs, stopping at the first error.
-#   ./run_all.sh                  all stages in order
+#   ./run_all.sh                  all stages in order (see STAGES)
 #   ./run_all.sh validation       one or more named stages
 # Expects the Python environment from requirements.txt to be active.
 set -euo pipefail
 cd "$(dirname "$0")"
-STAGES=(checksums tests eda validation lightgbm)
+STAGES=(checksums tests eda validation lightgbm lgbm_search lgbm_tuning)
 
 run_notebook() {
     jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=-1 "notebooks/$1.ipynb"
@@ -18,6 +18,10 @@ stage_tests()      { python -m pytest -q tests; }
 stage_eda()        { run_notebook 01_eda; }
 stage_validation() { run_notebook 02_validation; }
 stage_lightgbm()   { run_notebook 03_lightgbm; }
+stage_lgbm_search() {  # sequential here; on the cluster jobs/03b_lgbm_search.sbatch runs the trials as an array
+    for trial in $(seq 0 23); do python -m src.tune_lgbm --trial "$trial"; done
+}
+stage_lgbm_tuning() { run_notebook 03b_lightgbm_tuning; }
 
 if [ $# -eq 0 ]; then set -- "${STAGES[@]}"; fi
 for stage in "$@"; do

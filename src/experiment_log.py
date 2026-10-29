@@ -36,11 +36,10 @@ def git_commit() -> str:
         return "unknown"
 
 
-def log_experiment(row: dict, details: dict | None = None) -> None:
-    """Record one experiment in the CSV and in experiments/runs/<exp_id>.json.
+def write_run_json(row: dict, details: dict | None = None) -> dict:
+    """Write experiments/runs/<exp_id>.json (row + host + Slurm job + details). Returns the completed row.
 
-    Experiment ids are fixed in the notebooks, so re-running a notebook (e.g. via run_all.sh)
-    replaces that experiment's row instead of adding a duplicate. Unknown keys are rejected.
+    Safe to call from parallel jobs (e.g. a Slurm array): each run writes only its own file.
     """
     unknown = set(row) - set(COLUMNS)
     if unknown:
@@ -48,6 +47,15 @@ def log_experiment(row: dict, details: dict | None = None) -> None:
     row = {"date": datetime.date.today().isoformat(), "git_commit": git_commit(), **row}
     record = {**row, "host": socket.gethostname(), "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
               "details": details or {}}
+    RUNS_DIR.mkdir(exist_ok=True)
+    with open(RUNS_DIR / f"{row['exp_id']}.json", "w") as f:
+        json.dump(record, f, indent=1, default=float)
+    return row
+
+
+def upsert_log_row(row: dict) -> None:
+    """Add or replace the experiment's row in the CSV. Not safe for parallel writers."""
+    row = {c: row.get(c, "") for c in COLUMNS}
     if isinstance(row.get("hyperparameters"), dict):
         row["hyperparameters"] = json.dumps(row["hyperparameters"], sort_keys=True)
     for key in ("val_logloss", "val_logloss_testlike", "val_testlike_std", "test_logloss"):
@@ -61,6 +69,20 @@ def log_experiment(row: dict, details: dict | None = None) -> None:
         writer = csv.DictWriter(f, fieldnames=COLUMNS)
         writer.writeheader()
         writer.writerows(rows)
-    RUNS_DIR.mkdir(exist_ok=True)
-    with open(RUNS_DIR / f"{row['exp_id']}.json", "w") as f:
-        json.dump(record, f, indent=1, default=float)
+
+
+def log_from_run_json(exp_id: str) -> dict:
+    """Add the CSV row for a run that so far only wrote its JSON (e.g. a Slurm array task)."""
+    with open(RUNS_DIR / f"{exp_id}.json") as f:
+        record = json.load(f)
+    upsert_log_row(record)
+    return record
+
+
+def log_experiment(row: dict, details: dict | None = None) -> None:
+    """Record one experiment in experiments/runs/<exp_id>.json and in the CSV.
+
+    Experiment ids are fixed in the notebooks, so re-running a notebook (e.g. via run_all.sh)
+    replaces that experiment's row instead of adding a duplicate. Unknown keys are rejected.
+    """
+    upsert_log_row(write_run_json(row, details))

@@ -8,8 +8,13 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
+from src.calibration import fit_temperature
 from src.features import EVENTS
-from src.validation import MAX_PREFIX, MIN_PREFIX, SEED
+from src.validation import MAX_PREFIX, MIN_PREFIX, N_CUTOFFS, SEED
+
+LGBM_VALIDATION = (f"5-fold GroupKFold (seed {SEED}); {N_CUTOFFS} frozen cutoffs/system, prefix {MIN_PREFIX}-{MAX_PREFIX} "
+                   f"matched to test (data/splits/folds_cutoffs.csv); early stopping on inner 10% of training-fold "
+                   f"systems at prefix {MIN_PREFIX}-{MAX_PREFIX}")
 
 # LightGBM's own defaults (learning rate 0.1, 31 leaves) plus mild regularisation; tuned later.
 DEFAULT_PARAMS = {
@@ -38,12 +43,13 @@ def inner_split(train_rows: pd.DataFrame, inner_frac: float, seed: int):
 
 
 def lgbm_fit_predict(feature_cols, categorical_cols, params=None, train_fraction=1.0, inner_frac=0.1,
-                     max_rounds=5000, early_stopping_rounds=50, seed=SEED, records=None):
+                     max_rounds=5000, early_stopping_rounds=50, seed=SEED, records=None, fit_temp=False):
     """Adapter for src.evaluation.run_cv.
 
     train_fraction < 1 subsamples the inner-train rows (seeded), to keep ablations affordable.
     Each fold appends {fold, best_iteration, inner_val_logloss, n_train, n_inner_val, importance}
-    to `records` if a list is given.
+    to `records` if a list is given; with fit_temp=True also the temperature fitted on the inner
+    validation rows (the returned probabilities stay uncalibrated; see src.calibration).
     """
     params = {**DEFAULT_PARAMS, **(params or {}), "seed": seed}
     cats = [c for c in categorical_cols if c in feature_cols]
@@ -62,8 +68,12 @@ def lgbm_fit_predict(feature_cols, categorical_cols, params=None, train_fraction
         dval = lgb.Dataset(va[feature_cols], va["target"].map(label), categorical_feature=cats, reference=dtrain)
         booster = lgb.train(params, dtrain, num_boost_round=max_rounds, valid_sets=[dval], valid_names=["inner_val"],
                             callbacks=[lgb.early_stopping(early_stopping_rounds, verbose=False)])
+        temperature = None
+        if fit_temp:
+            inner_proba = booster.predict(va[feature_cols], num_iteration=booster.best_iteration)
+            temperature = fit_temperature(inner_proba, va["target"].map(label).to_numpy())
         if records is not None:
-            records.append({
+            records.append({"temperature": temperature,
                 "fold": fold, "best_iteration": booster.best_iteration,
                 "inner_val_logloss": booster.best_score["inner_val"]["multi_logloss"],
                 "n_train": len(tr), "n_inner_val": len(va),

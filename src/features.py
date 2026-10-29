@@ -252,3 +252,11 @@ def group_columns(columns, groups) -> list:
     """Feature columns belonging to the given groups."""
     prefixes = tuple(f"{g}__" for g in groups)
     return [c for c in columns if c.startswith(prefixes)]
+
+
+def feature_table(train: pd.DataFrame, groups=FEATURE_GROUPS) -> pd.DataFrame:
+    """Features of every training row that has a next event, joined with that next event as `target`."""
+    from src.data import add_next_event_target
+    targets = add_next_event_target(train)[["sequence_id", "event_index", "target"]]
+    return build_features(train, groups).merge(targets, on=["sequence_id", "event_index"], how="inner",
+                                               validate="one_to_one")

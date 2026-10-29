@@ -6,6 +6,10 @@ cd "${SLURM_SUBMIT_DIR:?submit jobs from the repo root}"
 stamp=.venv/.requirements.sha
 want=$(sha256sum requirements.txt | cut -d' ' -f1)
 if [ ! -f "$stamp" ] || [ "$(cat "$stamp")" != "$want" ]; then
+    if [ -n "${SLURM_ARRAY_TASK_ID:-}" ]; then
+        echo "The venv is missing or out of date; run jobs/00_env_check.sbatch first (array tasks must not build it in parallel)." >&2
+        exit 1
+    fi
     # The cluster's python3 has no ensurepip, so the venv is created without pip and the
     # system pip installs pip into it first.
     python3 -m venv --without-pip .venv
