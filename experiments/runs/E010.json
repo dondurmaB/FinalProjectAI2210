@@ -1,6 +1,6 @@
 {
  "date": "2026-10-29",
- "git_commit": "23f915d",
+ "git_commit": "346e017",
  "exp_id": "E010",
  "model": "template_logreg",
  "features": "current row: 6 categoricals + raw numerics",
@@ -8,31 +8,31 @@
  "hyperparameters": {
   "max_iter": 400
  },
- "val_logloss": 1.7972498345084733,
- "val_logloss_testlike": 1.726962996994061,
- "val_testlike_std": 0.005163331755777086,
+ "val_logloss": 1.7972498379312172,
+ "val_logloss_testlike": 1.7269629965889846,
+ "val_testlike_std": 0.005163332364421947,
  "test_logloss": "",
  "notes": "training-position check",
- "host": "LM007585",
- "slurm_job_id": null,
+ "host": "ws-l1-003",
+ "slurm_job_id": "253398",
  "details": {
   "cutoff_per_fold": {
-   "0": 1.7295874036536885,
-   "1": 1.7314288504356017,
-   "2": 1.7241482287901797,
-   "3": 1.7304264021093054,
-   "4": 1.7192240999815298
+   "0": 1.7295874035467935,
+   "1": 1.7314288502691788,
+   "2": 1.7241482287969763,
+   "3": 1.7304264021094635,
+   "4": 1.719224098222509
   },
   "all_positions_per_fold": {
-   "0": 1.7989495273035694,
-   "1": 1.7985329825451244,
-   "2": 1.7997189524812054,
-   "3": 1.7932317267095303,
-   "4": 1.7958159835029373
+   "0": 1.7989495272128164,
+   "1": 1.7985329833595882,
+   "2": 1.7997189524839063,
+   "3": 1.7932317267092377,
+   "4": 1.7958159998905379
   },
-  "all_positions_std": 0.0026848224817916095,
+  "all_positions_std": 0.0026848203774987836,
   "n_cutoff_examples": 32500,
   "train_positions": "positions with prefix >= 90",
-  "seconds": 53.8
+  "seconds": 107.4
  }
 }

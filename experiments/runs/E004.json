@@ -1,6 +1,6 @@
 {
  "date": "2026-10-29",
- "git_commit": "23f915d",
+ "git_commit": "346e017",
  "exp_id": "E004",
  "model": "uniform",
  "features": "none",
@@ -11,8 +11,8 @@
  "val_testlike_std": 0.0,
  "test_logloss": "",
  "notes": "baseline re-scored on frozen folds",
- "host": "LM007585",
- "slurm_job_id": null,
+ "host": "ws-l1-003",
+ "slurm_job_id": "253398",
  "details": {
   "cutoff_per_fold": {
    "0": 2.639057329615259,
@@ -31,6 +31,6 @@
   "all_positions_std": 0.0,
   "n_cutoff_examples": 32500,
   "train_positions": "all positions",
-  "seconds": 0.6
+  "seconds": 0.9
  }
 }
