@@ -67,7 +67,7 @@ def run_cv(fit_predict, data: pd.DataFrame, splits: pd.DataFrame, train_filter=N
     examples = cutoff_examples(data, splits)
     cutoff_preds, all_losses, all_folds = [], [], []
     start = time.time()
-    for k in sorted(splits["fold"].unique()):
+    for k in sorted(int(f) for f in splits["fold"].unique()):
         train_rows = data[seq_fold != k]
         if train_filter is not None:
             train_rows = train_rows[train_filter(train_rows)]
