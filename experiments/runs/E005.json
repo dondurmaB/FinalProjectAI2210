@@ -1,6 +1,6 @@
 {
  "date": "2026-10-29",
- "git_commit": "23f915d-dirty",
+ "git_commit": "23f915d",
  "exp_id": "E005",
  "model": "transition_table",
  "features": "current event_type",

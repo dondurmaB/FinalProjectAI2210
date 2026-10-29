@@ -1,6 +1,6 @@
 {
  "date": "2026-10-29",
- "git_commit": "23f915d-dirty",
+ "git_commit": "23f915d",
  "exp_id": "E012",
  "model": "template_logreg",
  "features": "current row: 6 categoricals + raw numerics",
