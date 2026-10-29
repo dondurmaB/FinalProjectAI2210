@@ -17,8 +17,11 @@ data/eventflow_test.csv
 data/eventflow_test_labels.csv
 ```
 
-Another location can be used by setting `EVENTFLOW_DATA_DIR`. To check that you have the same data
-version, run `cd data && sha256sum -c CHECKSUMS.sha256` (the checksum file is still to be added).
+Another location can be used by setting `EVENTFLOW_DATA_DIR`. Verify you have the same data version:
+
+```bash
+(cd data && sha256sum -c CHECKSUMS.sha256)   # macOS without sha256sum: shasum -a 256 -c CHECKSUMS.sha256
+```
 
 ## Setup
 
