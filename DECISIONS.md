@@ -23,11 +23,15 @@ Agreed 2026-10-28. One line of justification each; details in `PLAN.md`.
 | 17 | No tuning on the scored fold | Early stopping (and later temperature scaling) is fitted on an inner 10% of the training-fold systems, grouped by `sequence_id`, at test-like positions; fold k's validation set is used only for its score; boosting rounds per fold are logged | Otherwise the reported CV score would be optimistically biased by the selection |
 | 18 | Paired reporting | Comparisons report the mean per-fold Δ log loss vs a reference ± its std, and in how many of the 5 folds the change goes the same way | Every model is scored on the same examples, so paired differences remove most of the noise |
 | 19 | LightGBM ablation budget | Ablations train on a fixed, seeded 25% of the inner-train rows; one full-feature run on 100% of the rows measures the cost | About 90 fits are needed; rows of the same system are highly correlated |
+| 20 | LightGBM tuning | Random search with 24 trials (E032–E055; trial 0 = defaults) on all rows at learning rate 0.1; ranked by the inner-validation score, not by the scored folds | Keeps the reported CV score free of selection bias; inner and reported rankings agree (Spearman 0.96) |
+| 21 | Final LightGBM (E056) | Trial 14 config (15 leaves, min 1000 rows per leaf, feature fraction 0.9, no bagging, L2 7.2), refitted at learning rate 0.03: CV 1.4807 ± 0.0044, −0.006 vs defaults (5/5 folds) | Best inner-validation score; the smaller learning rate adds a further consistent gain |
+| 22 | LightGBM calibration | No temperature scaling for LightGBM: fitted T is 0.99–1.00 in every fold and changes the score by < 0.0001; ECE is 0.006 | Already calibrated, because it is trained and early-stopped on log loss. Re-check for the deep models |
+| 23 | Cluster limits | The ws-ia QOS allows 24 CPUs and 2 running jobs per user: arrays use 12 CPUs × 2 tasks | Measured on 2026-10-29 (`QOSMaxCpuPerUserLimit`) |
 | 14 | AI-use disclosure | Handled by the owner according to the course policy | Owner's choice |
 | 15 | Local runs | While mbzuai-hpc was unreachable, E004–E031 ran locally on CPU (Python 3.12.7, versions in `requirements.txt`; host LM007585 in their run JSON) | Owner's instruction, 2026-10-29 |
 | 15b | Where things run | From 2026-10-30, all training and notebook execution runs on mbzuai-hpc via Slurm (`run_all.sbatch`, `jobs/*.sbatch`). The Mac edits code, runs quick checks, pushes, and syncs `experiments/` and `results/` back. Jobs needing a GPU or more than a few CPU hours need the owner's OK first | Owner's instruction; one reproducible environment for every reported number |
 
 ## TODO when mbzuai-hpc is reachable again
 
-- [ ] Verify the data and a clean install on the cluster: `sbatch jobs/00_env_check.sbatch` (checksums, `pip install -r requirements.txt`, imports, tests).
-- [ ] GPU driver check: `sbatch jobs/gpu_check.sbatch` (needs the owner's OK: GPU job), then pin `torch` in `requirements.txt` to a build that supports that driver.
+- [x] Verify the data and a clean install on the cluster: `sbatch jobs/00_env_check.sbatch` (checksums, `pip install -r requirements.txt`, imports, tests).
+- [x] GPU driver check: `sbatch jobs/gpu_check.sbatch` (needs the owner's OK: GPU job), then pin `torch` in `requirements.txt` to a build that supports that driver. Done 2026-10-29: RTX 5000 Ada, driver 570.195 (CUDA 12.8) → `torch==2.9.1` (cu128), CUDA verified in job 253985.
