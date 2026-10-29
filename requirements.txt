@@ -1,12 +1,16 @@
-# Python 3.12. Deep-learning packages are added once the framework is agreed (see DECISIONS.md).
-numpy==2.1.3
-pandas==2.2.3
-pyarrow==18.0.0
-scipy==1.14.1
-scikit-learn==1.5.2
-matplotlib==3.9.2
-pyyaml==6.0.2
-# Running notebooks headless (jupyter nbconvert --execute)
-ipykernel==6.29.5
+# Python 3.12. Pinned to the versions the results were produced with.
+numpy==2.3.5
+pandas==2.3.3
+pyarrow==21.0.0
+scipy==1.16.3
+scikit-learn==1.8.0
+lightgbm==4.6.0
+matplotlib==3.10.8
+pyyaml==6.0.1
+# Running notebooks headless (jupyter nbconvert --execute) and tests
+ipykernel==6.30.1
 nbconvert==7.16.4
 nbformat==5.10.4
+pytest==7.4.4
+# Unpinned on purpose: the version must match the cluster GPU driver (TODO in DECISIONS.md)
+torch

@@ -18,3 +18,10 @@ Agreed 2026-10-28. One line of justification each; details in `PLAN.md`.
 | 12 | Publishing | Push to a `setup` branch; the owner creates or merges `main` | Never push to `main` directly |
 | 13 | Test labels | Scored only for the three sanity baselines and once per final model at the end | Spec §3.1; keeps model selection honest |
 | 14 | AI-use disclosure | Handled by the owner according to the course policy | Owner's choice |
+| 15 | Local runs | While mbzuai-hpc is unreachable, steps 2–4 run locally on CPU (Python 3.12.7, versions in `requirements.txt`) | Owner's instruction, 2026-10-29 |
+
+## TODO when mbzuai-hpc is reachable again
+
+- [ ] Verify the data on the cluster: `sbatch slurm/run.sbatch bash -c "cd data && sha256sum -c CHECKSUMS.sha256"`.
+- [ ] GPU driver check: `sbatch --gres=gpu:1 --time=00:05:00 slurm/run.sbatch nvidia-smi`, then pin `torch` in `requirements.txt` to a build that supports that driver.
+- [ ] Rebuild the cluster venv with the new pins (happens automatically on the next `slurm/run.sbatch`, since requirements.txt changed).
