@@ -1,0 +1,75 @@
+{
+ "date": "2026-10-29",
+ "git_commit": "c05f850",
+ "exp_id": "E029",
+ "model": "lightgbm",
+ "features": "current+position+lags+counts+recency+time+missing (112 cols)",
+ "validation": "5-fold GroupKFold (seed 2210); 5 frozen cutoffs/system, prefix 90-220 matched to test (data/splits/folds_cutoffs.csv); early stopping on inner 10% of training-fold systems at prefix 90-220; train on all positions",
+ "hyperparameters": {
+  "objective": "multiclass",
+  "learning_rate": 0.1,
+  "num_leaves": 31,
+  "min_data_in_leaf": 100,
+  "feature_fraction": 0.8,
+  "bagging_fraction": 0.8,
+  "bagging_freq": 1,
+  "lambda_l2": 1.0,
+  "max_bin": 255,
+  "train_fraction": 0.25,
+  "early_stopping_rounds": 50,
+  "inner_val_frac": 0.1
+ },
+ "val_logloss": 1.5494084920922773,
+ "val_logloss_testlike": 1.5114256547312297,
+ "val_testlike_std": 0.00412018966563181,
+ "test_logloss": "",
+ "notes": "ablation: full minus sensors",
+ "details": {
+  "cutoff_per_fold": {
+   "0": 1.5071685056870239,
+   "1": 1.5171295647268652,
+   "2": 1.5084689680820746,
+   "3": 1.5140994727795027,
+   "4": 1.510261762380683
+  },
+  "all_positions_per_fold": {
+   "0": 1.5515785787452487,
+   "1": 1.549456882218908,
+   "2": 1.5510529586245827,
+   "3": 1.5446729847212106,
+   "4": 1.550281056151436
+  },
+  "best_iteration_per_fold": {
+   "0": 83,
+   "1": 78,
+   "2": 102,
+   "3": 83,
+   "4": 77
+  },
+  "inner_val_logloss_per_fold": {
+   "0": 1.4946009848005062,
+   "1": 1.5135557975572973,
+   "2": 1.4936366435043797,
+   "3": 1.5058823156392982,
+   "4": 1.4986762118159702
+  },
+  "n_train_rows_per_fold": {
+   "0": 215296,
+   "1": 215630,
+   "2": 215780,
+   "3": 215635,
+   "4": 215470
+  },
+  "group_gain_share": {
+   "current": 0.15973180156858033,
+   "position": 0.008231935503776825,
+   "lags": 0.06560044323678986,
+   "counts": 0.11327466943895058,
+   "recency": 0.6256248673350797,
+   "time": 0.026904237111876075,
+   "missing": 0.0006320458049466128
+  },
+  "n_features": 112,
+  "seconds": 121.5
+ }
+}

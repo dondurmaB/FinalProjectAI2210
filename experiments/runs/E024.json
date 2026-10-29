@@ -1,0 +1,75 @@
+{
+ "date": "2026-10-29",
+ "git_commit": "c05f850",
+ "exp_id": "E024",
+ "model": "lightgbm",
+ "features": "current+lags+counts+recency+time+sensors+missing (164 cols)",
+ "validation": "5-fold GroupKFold (seed 2210); 5 frozen cutoffs/system, prefix 90-220 matched to test (data/splits/folds_cutoffs.csv); early stopping on inner 10% of training-fold systems at prefix 90-220; train on all positions",
+ "hyperparameters": {
+  "objective": "multiclass",
+  "learning_rate": 0.1,
+  "num_leaves": 31,
+  "min_data_in_leaf": 100,
+  "feature_fraction": 0.8,
+  "bagging_fraction": 0.8,
+  "bagging_freq": 1,
+  "lambda_l2": 1.0,
+  "max_bin": 255,
+  "train_fraction": 0.25,
+  "early_stopping_rounds": 50,
+  "inner_val_frac": 0.1
+ },
+ "val_logloss": 1.5481233554311036,
+ "val_logloss_testlike": 1.5088701293584192,
+ "val_testlike_std": 0.005224296002814567,
+ "test_logloss": "",
+ "notes": "ablation: full minus position",
+ "details": {
+  "cutoff_per_fold": {
+   "0": 1.505475046566081,
+   "1": 1.5143696084095064,
+   "2": 1.5033570773457494,
+   "3": 1.5145240780007916,
+   "4": 1.5066248364699673
+  },
+  "all_positions_per_fold": {
+   "0": 1.5501422653679506,
+   "1": 1.548351370788229,
+   "2": 1.5494555365029399,
+   "3": 1.5436132509645046,
+   "4": 1.549054353531894
+  },
+  "best_iteration_per_fold": {
+   "0": 80,
+   "1": 78,
+   "2": 88,
+   "3": 74,
+   "4": 77
+  },
+  "inner_val_logloss_per_fold": {
+   "0": 1.4909927246556318,
+   "1": 1.5122022954352652,
+   "2": 1.4900117631028102,
+   "3": 1.503004212918418,
+   "4": 1.496509797262861
+  },
+  "n_train_rows_per_fold": {
+   "0": 215296,
+   "1": 215630,
+   "2": 215780,
+   "3": 215635,
+   "4": 215470
+  },
+  "group_gain_share": {
+   "current": 0.13770722111289307,
+   "lags": 0.062466009637850387,
+   "counts": 0.08964475156834727,
+   "recency": 0.5820573573120478,
+   "time": 0.018823050313735233,
+   "sensors": 0.10899041252615782,
+   "missing": 0.00031119752896847935
+  },
+  "n_features": 164,
+  "seconds": 241.4
+ }
+}

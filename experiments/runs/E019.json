@@ -1,0 +1,70 @@
+{
+ "date": "2026-10-29",
+ "git_commit": "c05f850",
+ "exp_id": "E019",
+ "model": "lightgbm",
+ "features": "current+recency (51 cols)",
+ "validation": "5-fold GroupKFold (seed 2210); 5 frozen cutoffs/system, prefix 90-220 matched to test (data/splits/folds_cutoffs.csv); early stopping on inner 10% of training-fold systems at prefix 90-220; train on all positions",
+ "hyperparameters": {
+  "objective": "multiclass",
+  "learning_rate": 0.1,
+  "num_leaves": 31,
+  "min_data_in_leaf": 100,
+  "feature_fraction": 0.8,
+  "bagging_fraction": 0.8,
+  "bagging_freq": 1,
+  "lambda_l2": 1.0,
+  "max_bin": 255,
+  "train_fraction": 0.25,
+  "early_stopping_rounds": 50,
+  "inner_val_frac": 0.1
+ },
+ "val_logloss": 1.5708423006012762,
+ "val_logloss_testlike": 1.5348853683927492,
+ "val_testlike_std": 0.004716253553497004,
+ "test_logloss": "",
+ "notes": "ablation: current + recency",
+ "details": {
+  "cutoff_per_fold": {
+   "0": 1.5309951134524322,
+   "1": 1.5428736774455634,
+   "2": 1.5347310234057592,
+   "3": 1.5318588143251017,
+   "4": 1.53396821333489
+  },
+  "all_positions_per_fold": {
+   "0": 1.5730889048190992,
+   "1": 1.5710772327837872,
+   "2": 1.5721864591795218,
+   "3": 1.5662990128956538,
+   "4": 1.5715598933283181
+  },
+  "best_iteration_per_fold": {
+   "0": 67,
+   "1": 69,
+   "2": 74,
+   "3": 83,
+   "4": 75
+  },
+  "inner_val_logloss_per_fold": {
+   "0": 1.514529881065673,
+   "1": 1.5337086356330027,
+   "2": 1.5144706232592333,
+   "3": 1.5236990293260273,
+   "4": 1.5197460517539279
+  },
+  "n_train_rows_per_fold": {
+   "0": 215296,
+   "1": 215630,
+   "2": 215780,
+   "3": 215635,
+   "4": 215470
+  },
+  "group_gain_share": {
+   "current": 0.21343808891617924,
+   "recency": 0.7865619110838208
+  },
+  "n_features": 51,
+  "seconds": 91.7
+ }
+}

@@ -1,0 +1,75 @@
+{
+ "date": "2026-10-29",
+ "git_commit": "c05f850",
+ "exp_id": "E027",
+ "model": "lightgbm",
+ "features": "current+position+lags+counts+time+sensors+missing (138 cols)",
+ "validation": "5-fold GroupKFold (seed 2210); 5 frozen cutoffs/system, prefix 90-220 matched to test (data/splits/folds_cutoffs.csv); early stopping on inner 10% of training-fold systems at prefix 90-220; train on all positions",
+ "hyperparameters": {
+  "objective": "multiclass",
+  "learning_rate": 0.1,
+  "num_leaves": 31,
+  "min_data_in_leaf": 100,
+  "feature_fraction": 0.8,
+  "bagging_fraction": 0.8,
+  "bagging_freq": 1,
+  "lambda_l2": 1.0,
+  "max_bin": 255,
+  "train_fraction": 0.25,
+  "early_stopping_rounds": 50,
+  "inner_val_frac": 0.1
+ },
+ "val_logloss": 1.5889172899598865,
+ "val_logloss_testlike": 1.5514009596591274,
+ "val_testlike_std": 0.00756715245332549,
+ "test_logloss": "",
+ "notes": "ablation: full minus recency",
+ "details": {
+  "cutoff_per_fold": {
+   "0": 1.5459555632886608,
+   "1": 1.5560332913851544,
+   "2": 1.5417267300408508,
+   "3": 1.5604756612779924,
+   "4": 1.552813552302978
+  },
+  "all_positions_per_fold": {
+   "0": 1.5907469258245834,
+   "1": 1.589496992322961,
+   "2": 1.590136270039436,
+   "3": 1.5850163242204096,
+   "4": 1.589189937392042
+  },
+  "best_iteration_per_fold": {
+   "0": 76,
+   "1": 77,
+   "2": 76,
+   "3": 82,
+   "4": 84
+  },
+  "inner_val_logloss_per_fold": {
+   "0": 1.5372654192147601,
+   "1": 1.5550330008773399,
+   "2": 1.5302911076111172,
+   "3": 1.5487760428023853,
+   "4": 1.541722004394626
+  },
+  "n_train_rows_per_fold": {
+   "0": 215296,
+   "1": 215630,
+   "2": 215780,
+   "3": 215635,
+   "4": 215470
+  },
+  "group_gain_share": {
+   "current": 0.3667323720822807,
+   "position": 0.008557787769824141,
+   "lags": 0.18652516462933494,
+   "counts": 0.27568376545399054,
+   "time": 0.02501549909497404,
+   "sensors": 0.13708211819367874,
+   "missing": 0.00040329277591689446
+  },
+  "n_features": 138,
+  "seconds": 584.2
+ }
+}

@@ -1,0 +1,76 @@
+{
+ "date": "2026-10-29",
+ "git_commit": "c05f850",
+ "exp_id": "E014",
+ "model": "lightgbm",
+ "features": "current+position+lags+counts+recency+time+sensors+missing (166 cols)",
+ "validation": "5-fold GroupKFold (seed 2210); 5 frozen cutoffs/system, prefix 90-220 matched to test (data/splits/folds_cutoffs.csv); early stopping on inner 10% of training-fold systems at prefix 90-220; train on all positions",
+ "hyperparameters": {
+  "objective": "multiclass",
+  "learning_rate": 0.1,
+  "num_leaves": 31,
+  "min_data_in_leaf": 100,
+  "feature_fraction": 0.8,
+  "bagging_fraction": 0.8,
+  "bagging_freq": 1,
+  "lambda_l2": 1.0,
+  "max_bin": 255,
+  "train_fraction": 1.0,
+  "early_stopping_rounds": 50,
+  "inner_val_frac": 0.1
+ },
+ "val_logloss": 1.5250847354227404,
+ "val_logloss_testlike": 1.486388865671163,
+ "val_testlike_std": 0.0040068321066676635,
+ "test_logloss": "",
+ "notes": "full features, all rows; subsample check",
+ "details": {
+  "cutoff_per_fold": {
+   "0": 1.4829788243176873,
+   "1": 1.4929700883983505,
+   "2": 1.484104419325625,
+   "3": 1.4872993989835934,
+   "4": 1.4845915973305583
+  },
+  "all_positions_per_fold": {
+   "0": 1.5282215134101407,
+   "1": 1.524548720616357,
+   "2": 1.5266349058861528,
+   "3": 1.5204803546937227,
+   "4": 1.5255381825073289
+  },
+  "best_iteration_per_fold": {
+   "0": 167,
+   "1": 168,
+   "2": 194,
+   "3": 224,
+   "4": 206
+  },
+  "inner_val_logloss_per_fold": {
+   "0": 1.471496986493968,
+   "1": 1.4917114001375922,
+   "2": 1.4693299255727366,
+   "3": 1.4808604168512485,
+   "4": 1.4742854461253294
+  },
+  "n_train_rows_per_fold": {
+   "0": 861572,
+   "1": 863607,
+   "2": 860352,
+   "3": 862270,
+   "4": 861710
+  },
+  "group_gain_share": {
+   "current": 0.11567948618266077,
+   "position": 0.006456110594498049,
+   "lags": 0.06143349681172707,
+   "counts": 0.10949486825897697,
+   "recency": 0.6123474920825767,
+   "time": 0.015329127239945287,
+   "sensors": 0.07901413373725777,
+   "missing": 0.00024528509235751766
+  },
+  "n_features": 166,
+  "seconds": 541.8
+ }
+}
