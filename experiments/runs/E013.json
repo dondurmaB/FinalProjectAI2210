@@ -24,6 +24,8 @@
  "val_testlike_std": 0.00650475206414105,
  "test_logloss": "",
  "notes": "full features, 25% rows; reference for ablations",
+ "host": "LM007585",
+ "slurm_job_id": null,
  "details": {
   "cutoff_per_fold": {
    "0": 1.5027648191483178,

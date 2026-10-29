@@ -32,18 +32,34 @@ pip install -r requirements.txt
 
 ## Reproducing results
 
+With the environment active, one command regenerates everything from the raw CSVs, executing the
+numbered notebooks headless and stopping at the first error:
+
 ```bash
-python -m src.run_baselines --config configs/baselines.yaml   # uniform, transition table, template LR
+./run_all.sh                       # checksums → tests → 01_eda → 02_validation → 03_lightgbm
+./run_all.sh validation lightgbm   # or only some stages
 ```
 
-_Full pipeline: `run_all.sh` will execute the numbered notebooks in `notebooks/` in order (features,
-models, final predictions, rollouts). To be added._
+| Stage | What it does | Writes |
+|---|---|---|
+| `checksums` | verifies the three CSVs against `data/CHECKSUMS.sha256` | – |
+| `tests` | `pytest tests` (feature leakage tests) | – |
+| `eda` | `notebooks/01_eda.ipynb` | `results/figures/eda_*`, `results/tables/eda_summary.json` |
+| `validation` | `notebooks/02_validation.ipynb`: folds, frozen cutoffs, baselines | `data/splits/folds_cutoffs.csv`, E004–E012 |
+| `lightgbm` | `notebooks/03_lightgbm.ipynb`: features, LightGBM, ablations | E013–E031, `results/tables/lgbm_*` |
 
-On the MBZUAI cluster the same commands run through `slurm/run.sbatch`, which creates the venv on
-first use:
+Each experiment adds a row to `experiments/experiment_log.csv` and writes
+`experiments/runs/<id>.json`, which records the host and Slurm job that produced it. The three
+spec sanity-check baselines on the test set (E001–E003) come from
+`python -m src.run_baselines --config configs/baselines.yaml`.
+
+**On the MBZUAI cluster**, submit from the repo root. The jobs build `.venv` from
+`requirements.txt` on first use:
 
 ```bash
-sbatch slurm/run.sbatch python -m src.run_baselines --config configs/baselines.yaml
+mkdir -p logs
+sbatch run_all.sbatch                 # the whole pipeline
+sbatch jobs/02_validation.sbatch      # one stage per job script in jobs/
 ```
 
 ## Repository layout
@@ -55,7 +71,9 @@ sbatch slurm/run.sbatch python -m src.run_baselines --config configs/baselines.y
 | `notebooks/` | Numbered exploration and analysis notebooks |
 | `experiments/experiment_log.csv` | One row per experiment |
 | `results/` | Figures and tables used in the report |
-| `slurm/` | Batch scripts for the cluster |
+| `run_all.sh`, `run_all.sbatch` | Full pipeline, locally or as one cluster job |
+| `jobs/` | One cluster job script per stage; `jobs/env.sh` sets up the environment for all of them |
+| `tests/` | Leakage tests for the feature pipeline |
 | `docs/` | Project spec and course template |
 
 ## Rules we follow

@@ -24,10 +24,10 @@ Agreed 2026-10-28. One line of justification each; details in `PLAN.md`.
 | 18 | Paired reporting | Comparisons report the mean per-fold Δ log loss vs a reference ± its std, and in how many of the 5 folds the change goes the same way | Every model is scored on the same examples, so paired differences remove most of the noise |
 | 19 | LightGBM ablation budget | Ablations train on a fixed, seeded 25% of the inner-train rows; one full-feature run on 100% of the rows measures the cost | About 90 fits are needed; rows of the same system are highly correlated |
 | 14 | AI-use disclosure | Handled by the owner according to the course policy | Owner's choice |
-| 15 | Local runs | While mbzuai-hpc is unreachable, steps 2–4 run locally on CPU (Python 3.12.7, versions in `requirements.txt`) | Owner's instruction, 2026-10-29 |
+| 15 | Local runs | While mbzuai-hpc was unreachable, E004–E031 ran locally on CPU (Python 3.12.7, versions in `requirements.txt`; host LM007585 in their run JSON) | Owner's instruction, 2026-10-29 |
+| 15b | Where things run | From 2026-10-30, all training and notebook execution runs on mbzuai-hpc via Slurm (`run_all.sbatch`, `jobs/*.sbatch`). The Mac edits code, runs quick checks, pushes, and syncs `experiments/` and `results/` back. Jobs needing a GPU or more than a few CPU hours need the owner's OK first | Owner's instruction; one reproducible environment for every reported number |
 
 ## TODO when mbzuai-hpc is reachable again
 
-- [ ] Verify the data on the cluster: `sbatch slurm/run.sbatch bash -c "cd data && sha256sum -c CHECKSUMS.sha256"`.
-- [ ] GPU driver check: `sbatch --gres=gpu:1 --time=00:05:00 slurm/run.sbatch nvidia-smi`, then pin `torch` in `requirements.txt` to a build that supports that driver.
-- [ ] Rebuild the cluster venv with the new pins (happens automatically on the next `slurm/run.sbatch`, since requirements.txt changed).
+- [ ] Verify the data and a clean install on the cluster: `sbatch jobs/00_env_check.sbatch` (checksums, `pip install -r requirements.txt`, imports, tests).
+- [ ] GPU driver check: `sbatch jobs/gpu_check.sbatch` (needs the owner's OK: GPU job), then pin `torch` in `requirements.txt` to a build that supports that driver.

@@ -13,6 +13,8 @@
  "val_testlike_std": 0.004844081558696349,
  "test_logloss": "",
  "notes": "baseline re-scored on frozen folds",
+ "host": "LM007585",
+ "slurm_job_id": null,
  "details": {
   "cutoff_per_fold": {
    "0": 1.7356235309976678,

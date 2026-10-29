@@ -24,6 +24,8 @@
  "val_testlike_std": 0.006965497803597936,
  "test_logloss": "",
  "notes": "ablation: train only on positions with prefix >= 30",
+ "host": "LM007585",
+ "slurm_job_id": null,
  "details": {
   "cutoff_per_fold": {
    "0": 1.5057108260811451,

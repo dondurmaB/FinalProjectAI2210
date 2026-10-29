@@ -24,6 +24,8 @@
  "val_testlike_std": 0.004966036021263955,
  "test_logloss": "",
  "notes": "ablation: full minus time",
+ "host": "LM007585",
+ "slurm_job_id": null,
  "details": {
   "cutoff_per_fold": {
    "0": 1.509600109295788,

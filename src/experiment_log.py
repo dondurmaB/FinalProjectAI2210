@@ -1,7 +1,8 @@
 """Experiment records.
 
 experiments/experiment_log.csv: summary, one row per experiment, sorted by id.
-experiments/runs/<exp_id>.json: the full record of that run (config, per-fold scores, timings).
+experiments/runs/<exp_id>.json: the full record of that run (config, per-fold scores, timings, and the
+host and Slurm job that produced it).
 
 Column meaning since E004 (5-fold protocol): val_logloss_testlike = mean over folds at the frozen
 cutoffs (the headline number), val_testlike_std = std over folds, val_logloss = mean over folds at
@@ -10,6 +11,8 @@ all positions of the validation sequences. E001-E003 used the template's single 
 import csv
 import datetime
 import json
+import os
+import socket
 import subprocess
 
 from src.data import REPO_ROOT
@@ -43,7 +46,8 @@ def log_experiment(row: dict, details: dict | None = None) -> None:
     if unknown:
         raise KeyError(f"Unknown log columns: {unknown}")
     row = {"date": datetime.date.today().isoformat(), "git_commit": git_commit(), **row}
-    record = {**row, "details": details or {}}
+    record = {**row, "host": socket.gethostname(), "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
+              "details": details or {}}
     if isinstance(row.get("hyperparameters"), dict):
         row["hyperparameters"] = json.dumps(row["hyperparameters"], sort_keys=True)
     for key in ("val_logloss", "val_logloss_testlike", "val_testlike_std", "test_logloss"):
