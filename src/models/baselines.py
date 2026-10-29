@@ -67,3 +67,12 @@ def make_template_logreg(categorical_cols, numeric_cols, max_iter: int = 400) ->
 def model_classes(model):
     """classes_ of a plain model or of the final step of a Pipeline."""
     return model[-1].classes_ if isinstance(model, Pipeline) else model.classes_
+
+
+def sklearn_fit_predict(model_factory, feature_cols):
+    """Adapter for src.evaluation.run_cv: a fresh model per fold, fitted on that fold's training rows only."""
+    def fit_predict(train_rows, frames):
+        model = model_factory()
+        model.fit(train_rows[feature_cols], train_rows["target"])
+        return model_classes(model), [model.predict_proba(f[feature_cols]) for f in frames]
+    return fit_predict
