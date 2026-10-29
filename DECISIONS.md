@@ -17,7 +17,12 @@ Agreed 2026-10-28. One line of justification each; details in `PLAN.md`.
 | 10 | Generation | Event + time gap: a GRU with an event softmax and a log-normal mixture over the gap; ancestral sampling; event-only as fallback | Gap length depends on the event type (EDA), and it enables the timing diagnostic |
 | 11 | Data | CSVs stay out of git; README says where to put them; `data/CHECKSUMS.sha256` for verification | The 439 MB train file exceeds GitHub's 100 MB limit, and graders already have the data |
 | 12 | Publishing | Push to a `setup` branch; the owner creates or merges `main` | Never push to `main` directly |
-| 13 | Test labels | Scored only for the three sanity baselines and once per final model at the end | Spec §3.1; keeps model selection honest |
+| 13 | Test labels | Scored only for the three sanity baselines (E001–E003). From E004 on, no experiment is scored on the test set; it is used once, at the end of the project, for the final model of each family | Spec §3.1; keeps model selection honest |
+| 13b | Test inputs | The cutoff weighting (#8) used the *prefix lengths of the test inputs* only, to confirm that they are uniform on 90–220; no test labels or test features were used | Lets the report state exactly what test information shaped validation |
+| 16 | Position features | Only absolute position is allowed (events seen, elapsed time). Nothing may depend on total sequence length or later events; `tests/test_no_leakage.py` enforces this | A relative position or "events remaining" would be unknowable at a real cutoff |
+| 17 | No tuning on the scored fold | Early stopping (and later temperature scaling) is fitted on an inner 10% of the training-fold systems, grouped by `sequence_id`, at test-like positions; fold k's validation set is used only for its score; boosting rounds per fold are logged | Otherwise the reported CV score would be optimistically biased by the selection |
+| 18 | Paired reporting | Comparisons report the mean per-fold Δ log loss vs a reference ± its std, and in how many of the 5 folds the change goes the same way | Every model is scored on the same examples, so paired differences remove most of the noise |
+| 19 | LightGBM ablation budget | Ablations train on a fixed, seeded 25% of the inner-train rows; one full-feature run on 100% of the rows measures the cost | About 90 fits are needed; rows of the same system are highly correlated |
 | 14 | AI-use disclosure | Handled by the owner according to the course policy | Owner's choice |
 | 15 | Local runs | While mbzuai-hpc is unreachable, steps 2–4 run locally on CPU (Python 3.12.7, versions in `requirements.txt`) | Owner's instruction, 2026-10-29 |
 
