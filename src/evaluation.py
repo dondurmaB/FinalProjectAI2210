@@ -56,7 +56,7 @@ def score_cutoff_predictions(pred: pd.DataFrame, examples: pd.DataFrame, classes
 def run_cv(fit_predict, data: pd.DataFrame, splits: pd.DataFrame, train_filter=None, all_positions: bool = True):
     """Cross-validate a row-based model on the frozen folds.
 
-    fit_predict(train_rows, frames) -> (classes, [proba for each frame in frames]).
+    fit_predict(train_rows, frames, fold=k) -> (classes, [proba for each frame in frames]).
     It is called once per fold with the training-fold rows (all positions, optionally narrowed by
     `train_filter(rows) -> bool mask`) and the frames to predict: the fold's cutoff examples and,
     if all_positions, every row of the fold's validation sequences.
@@ -73,7 +73,7 @@ def run_cv(fit_predict, data: pd.DataFrame, splits: pd.DataFrame, train_filter=N
             train_rows = train_rows[train_filter(train_rows)]
         val_examples = examples[examples["fold"] == k]
         frames = [val_examples] + ([data[seq_fold == k]] if all_positions else [])
-        classes, probas = fit_predict(train_rows, frames)
+        classes, probas = fit_predict(train_rows, frames, fold=k)
         cutoff_preds.append(pd.concat([val_examples[["sequence_id", "prefix_len"]].reset_index(drop=True),
                                        pd.DataFrame(probas[0], columns=list(classes))], axis=1))
         if all_positions:
@@ -93,3 +93,19 @@ def run_cv(fit_predict, data: pd.DataFrame, splits: pd.DataFrame, train_filter=N
                                    "per_fold": {int(k): float(v) for k, v in per_fold.items()},
                                    "losses": losses}
     return result
+
+
+def paired_delta(per_fold_ref: dict, per_fold_new: dict) -> dict:
+    """Per-fold Δ log loss (new - reference) on the same frozen examples.
+
+    Returns the mean Δ, its std across folds, and in how many folds Δ has the same sign as the mean.
+    Negative Δ = the new model is better.
+    """
+    ref = pd.Series({int(k): v for k, v in per_fold_ref.items()})
+    new = pd.Series({int(k): v for k, v in per_fold_new.items()})
+    assert list(ref.index) == list(new.index), "per-fold scores must cover the same folds"
+    d = new - ref
+    sign = np.sign(d.mean())
+    return {"delta": float(d.mean()), "delta_std": float(d.std(ddof=1)),
+            "same_sign_folds": int((np.sign(d) == sign).sum()), "n_folds": len(d),
+            "per_fold": {int(k): float(v) for k, v in d.items()}}

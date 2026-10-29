@@ -71,7 +71,7 @@ def model_classes(model):
 
 def sklearn_fit_predict(model_factory, feature_cols):
     """Adapter for src.evaluation.run_cv: a fresh model per fold, fitted on that fold's training rows only."""
-    def fit_predict(train_rows, frames):
+    def fit_predict(train_rows, frames, fold=None):
         model = model_factory()
         model.fit(train_rows[feature_cols], train_rows["target"])
         return model_classes(model), [model.predict_proba(f[feature_cols]) for f in frames]
