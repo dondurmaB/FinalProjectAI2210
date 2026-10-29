@@ -15,7 +15,11 @@ depends on position (EDA §3). A model can win there and lose on the test.
 - Training uses every row of the training-fold sequences, because more supervision is cheap and
   does not leak.
 - Validation scores only test-like prediction points. In each validation sequence, draw R = 5
-  cutoffs with prefix length uniform in 90–220, and predict the event right after each cutoff.
+  cutoffs from its valid range [90, min(220, length − 1)], and predict the event right after each
+  cutoff. Cutoff lengths are weighted so that, pooled over all systems, they are uniform on 90–220
+  like the test prefixes (KS p = 0.89). Plain per-system uniform sampling would skew them early
+  (median 129 vs 155), because 77% of systems are shorter than 221 events. See
+  `notebooks/02_validation.ipynb`.
   The 900 test prefixes span 90–220 (median 155, close to uniform). The spec's upper bound of 250
   is never reached. Every training sequence has 120–250 events, so all of them have valid cutoffs.
   The draw is seeded and frozen in a file, so every model is scored on the same points.
