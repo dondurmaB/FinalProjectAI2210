@@ -1,0 +1,36 @@
+{
+ "date": "2026-10-29",
+ "git_commit": "23f915d-dirty",
+ "exp_id": "E011",
+ "model": "transition_table",
+ "features": "current event_type",
+ "validation": "5-fold GroupKFold (seed 2210); 5 cutoffs/system uniform within each system's range 90-220 (scheme a; sensitivity only, not the frozen file); train on all positions",
+ "hyperparameters": {
+  "alpha": 1.0
+ },
+ "val_logloss": 1.8360671270697775,
+ "val_logloss_testlike": 1.783433340567775,
+ "val_testlike_std": 0.015750233343957462,
+ "test_logloss": "",
+ "notes": "cutoff-scheme sensitivity",
+ "details": {
+  "cutoff_per_fold": {
+   "0": 1.779700827439854,
+   "1": 1.8090073473666473,
+   "2": 1.7732860932483245,
+   "3": 1.7688405442752575,
+   "4": 1.786331890508791
+  },
+  "all_positions_per_fold": {
+   "0": 1.8386324037246344,
+   "1": 1.8374868829505933,
+   "2": 1.837827420185376,
+   "3": 1.8321545601616134,
+   "4": 1.834234368326671
+  },
+  "all_positions_std": 0.002755093798366133,
+  "n_cutoff_examples": 32500,
+  "train_positions": "all positions",
+  "seconds": 1.0
+ }
+}

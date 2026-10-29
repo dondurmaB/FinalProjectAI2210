@@ -1,0 +1,4 @@
+model,spec test,our test (E001-3),CV cutoffs mean,CV cutoffs fold std,CV - test,± test noise (1 sd),(CV - test) / noise,CV all positions mean,CV all positions fold std
+uniform,2.64,2.6391,2.6391,0.0,-0.0,0.0,,2.6391,0.0
+transition_table,1.81,1.8071,1.782,0.006,-0.0251,0.0395,-0.6347,1.8361,0.0028
+template_logreg,1.75,1.7525,1.7326,0.0048,-0.0199,0.0405,-0.4911,1.7883,0.0028

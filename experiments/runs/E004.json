@@ -1,0 +1,34 @@
+{
+ "date": "2026-10-29",
+ "git_commit": "23f915d-dirty",
+ "exp_id": "E004",
+ "model": "uniform",
+ "features": "none",
+ "validation": "5-fold GroupKFold (seed 2210); 5 frozen cutoffs/system, prefix 90-220 matched to test (data/splits/folds_cutoffs.csv); train on all positions",
+ "hyperparameters": {},
+ "val_logloss": 2.639057329615259,
+ "val_logloss_testlike": 2.639057329615259,
+ "val_testlike_std": 0.0,
+ "test_logloss": "",
+ "notes": "baseline re-scored on frozen folds",
+ "details": {
+  "cutoff_per_fold": {
+   "0": 2.639057329615259,
+   "1": 2.639057329615259,
+   "2": 2.639057329615259,
+   "3": 2.639057329615259,
+   "4": 2.639057329615259
+  },
+  "all_positions_per_fold": {
+   "0": 2.639057329615259,
+   "1": 2.639057329615259,
+   "2": 2.639057329615259,
+   "3": 2.639057329615259,
+   "4": 2.639057329615259
+  },
+  "all_positions_std": 0.0,
+  "n_cutoff_examples": 32500,
+  "train_positions": "all positions",
+  "seconds": 0.6
+ }
+}
