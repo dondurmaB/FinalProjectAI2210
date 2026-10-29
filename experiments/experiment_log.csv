@@ -1,4 +1,4 @@
-exp_id,date,git_commit,model,features,validation,hyperparameters,val_logloss,val_logloss_testlike,test_logloss,notes
-E001,2026-10-28,3adb009,template_logreg,current row: 6 categoricals + raw numerics,"group_holdout 20% seqs, seed 2210; test-like = prefix 90-250","{""max_iter"": 400}",1.7907,1.7300,1.7525,spec sanity-check baseline; test scored by design
-E002,2026-10-28,3adb009,uniform,none,"group_holdout 20% seqs, seed 2210; test-like = prefix 90-250",{},2.6391,2.6391,2.6391,spec sanity-check baseline; test scored by design
-E003,2026-10-28,3adb009,transition_table,current event_type,"group_holdout 20% seqs, seed 2210; test-like = prefix 90-250","{""alpha"": 1.0}",1.8386,1.7753,1.8071,spec sanity-check baseline; test scored by design
+exp_id,date,git_commit,model,features,validation,hyperparameters,val_logloss,val_logloss_testlike,val_testlike_std,test_logloss,notes
+E001,2026-10-28,3adb009,template_logreg,current row: 6 categoricals + raw numerics,"group_holdout 20% seqs, seed 2210; test-like = prefix 90-250","{""max_iter"": 400}",1.7907,1.7300,,1.7525,spec sanity-check baseline; test scored by design
+E002,2026-10-28,3adb009,uniform,none,"group_holdout 20% seqs, seed 2210; test-like = prefix 90-250",{},2.6391,2.6391,,2.6391,spec sanity-check baseline; test scored by design
+E003,2026-10-28,3adb009,transition_table,current event_type,"group_holdout 20% seqs, seed 2210; test-like = prefix 90-250","{""alpha"": 1.0}",1.8386,1.7753,,1.8071,spec sanity-check baseline; test scored by design

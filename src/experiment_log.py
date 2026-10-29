@@ -1,4 +1,12 @@
-"""Append-only experiment log: experiments/experiment_log.csv, one row per experiment."""
+"""Experiment records.
+
+experiments/experiment_log.csv: summary, one row per experiment, sorted by id.
+experiments/runs/<exp_id>.json: the full record of that run (config, per-fold scores, timings).
+
+Column meaning since E004 (5-fold protocol): val_logloss_testlike = mean over folds at the frozen
+cutoffs (the headline number), val_testlike_std = std over folds, val_logloss = mean over folds at
+all positions of the validation sequences. E001-E003 used the template's single 20% holdout.
+"""
 import csv
 import datetime
 import json
@@ -7,9 +15,10 @@ import subprocess
 from src.data import REPO_ROOT
 
 LOG_PATH = REPO_ROOT / "experiments" / "experiment_log.csv"
+RUNS_DIR = REPO_ROOT / "experiments" / "runs"
 COLUMNS = [
     "exp_id", "date", "git_commit", "model", "features", "validation", "hyperparameters",
-    "val_logloss", "val_logloss_testlike", "test_logloss", "notes",
+    "val_logloss", "val_logloss_testlike", "val_testlike_std", "test_logloss", "notes",
 ]
 
 
@@ -24,16 +33,30 @@ def git_commit() -> str:
         return "unknown"
 
 
-def log_experiment(row: dict) -> None:
-    """Append one row. Unknown keys are rejected so the log stays consistent."""
+def log_experiment(row: dict, details: dict | None = None) -> None:
+    """Record one experiment in the CSV and in experiments/runs/<exp_id>.json.
+
+    Experiment ids are fixed in the notebooks, so re-running a notebook (e.g. via run_all.sh)
+    replaces that experiment's row instead of adding a duplicate. Unknown keys are rejected.
+    """
     unknown = set(row) - set(COLUMNS)
     if unknown:
         raise KeyError(f"Unknown log columns: {unknown}")
     row = {"date": datetime.date.today().isoformat(), "git_commit": git_commit(), **row}
+    record = {**row, "details": details or {}}
     if isinstance(row.get("hyperparameters"), dict):
         row["hyperparameters"] = json.dumps(row["hyperparameters"], sort_keys=True)
-    for key in ("val_logloss", "val_logloss_testlike", "test_logloss"):
+    for key in ("val_logloss", "val_logloss_testlike", "val_testlike_std", "test_logloss"):
         if isinstance(row.get(key), float):
             row[key] = f"{row[key]:.4f}"
-    with open(LOG_PATH, "a", newline="") as f:
-        csv.DictWriter(f, fieldnames=COLUMNS).writerow(row)
+    with open(LOG_PATH) as f:
+        rows = [r for r in csv.DictReader(f) if r["exp_id"] != row["exp_id"]]
+    rows.append(row)
+    rows.sort(key=lambda r: r["exp_id"])
+    with open(LOG_PATH, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows)
+    RUNS_DIR.mkdir(exist_ok=True)
+    with open(RUNS_DIR / f"{row['exp_id']}.json", "w") as f:
+        json.dump(record, f, indent=1, default=float)
