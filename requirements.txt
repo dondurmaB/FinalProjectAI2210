@@ -12,5 +12,6 @@ ipykernel==6.30.1
 nbconvert==7.16.4
 nbformat==5.10.4
 pytest==7.4.4
-# Unpinned on purpose: the version must match the cluster GPU driver (TODO in DECISIONS.md)
-torch
+# Cluster GPUs: RTX 5000 Ada, driver 570.195 (CUDA <= 12.8). torch 2.9.1's default Linux wheel is built
+# for CUDA 12.8; newer default wheels (e.g. 2.15 / CUDA 13.2) need a newer driver.
+torch==2.9.1
