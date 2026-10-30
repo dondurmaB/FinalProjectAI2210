@@ -16,6 +16,8 @@ Protocol (DECISIONS.md #24-#27):
 import os
 
 os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")  # deterministic cuBLAS; must be set before CUDA starts
+# The cluster's GPUs can be shared with other processes, so allocate memory in growable segments.
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 import argparse
 import copy
@@ -41,7 +43,7 @@ from src.validation import MAX_PREFIX, MIN_PREFIX, N_CUTOFFS, SEED, cutoff_examp
 MODELS = {"gru": GRUModel}
 PRED_DIR = REPO_ROOT / "results" / "predictions"
 INNER_FRAC = 0.1
-STEPS_PER_CHUNK = 2 ** 20  # inference batch size, in steps (sequences x time)
+STEPS_PER_CHUNK = 2 ** 18  # inference batch size, in steps (sequences x time); small, as the GPU may be shared
 
 
 # --- configuration -----------------------------------------------------------------------------
@@ -116,7 +118,9 @@ def device_info(device: torch.device) -> dict:
             "cudnn": torch.backends.cudnn.version() if torch.cuda.is_available() else None,
             "cpu_threads": torch.get_num_threads()}
     if device.type == "cuda":
-        info["gpu"] = torch.cuda.get_device_name(device)
+        free, total = torch.cuda.mem_get_info(device)
+        info.update(gpu=torch.cuda.get_device_name(device), cuda_visible_devices=os.environ.get("CUDA_VISIBLE_DEVICES"),
+                    gpu_memory_free_gb=round(free / 2 ** 30, 1), gpu_memory_total_gb=round(total / 2 ** 30, 1))
     return info
 
 
