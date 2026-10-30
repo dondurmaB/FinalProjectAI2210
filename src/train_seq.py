@@ -146,35 +146,54 @@ def training_windows(lengths: np.ndarray, seq_idx: np.ndarray, window: int):
     return np.array(seqs), np.array(starts), np.array(loss_from)
 
 
+def _in_chunks(n: int, per_batch: int, run) -> None:
+    """run(lo, hi) over [0, n) in chunks; after a CUDA out-of-memory error the chunk is halved and retried
+    (the cluster's GPUs can be shared with other processes, so free memory varies)."""
+    lo = 0
+    while lo < n:
+        hi = min(n, lo + per_batch)
+        try:
+            run(lo, hi)
+        except torch.OutOfMemoryError:
+            if per_batch == 1:
+                raise
+            per_batch = max(1, per_batch // 2)
+            torch.cuda.empty_cache()
+            continue
+        lo = hi
+
+
 @torch.no_grad()
 def predict_log_proba(model, cat, num, seq_idx, pos, window: int, max_len: int) -> np.ndarray:
     """log p(next event) after step pos[i] of sequence seq_idx[i], using at most `window` steps of history
-    (steps pos - window + 1 .. pos). With window >= max_len, one pass per sequence covers all its positions."""
+    (steps pos - window + 1 .. pos). With window >= max_len, one pass per sequence covers all its positions.
+    cat and num stay in CPU memory; each chunk is moved to the model's device."""
     model.eval()
-    device = cat.device
+    device = next(model.parameters()).device
     out = np.empty((len(seq_idx), len(EVENTS)), dtype=np.float64)
     if window >= max_len:
         uniq = np.unique(seq_idx)
-        per_batch = max(1, STEPS_PER_CHUNK // max_len)
-        for b in range(0, len(uniq), per_batch):
-            seqs = uniq[b:b + per_batch]
+
+        def run(lo, hi):
+            seqs = uniq[lo:hi]
             sel = np.nonzero(np.isin(seq_idx, seqs))[0]
-            s = torch.as_tensor(seqs, device=device)
-            logits = model(cat[s], num[s])
+            s = torch.as_tensor(seqs)
+            logits = model(cat[s].to(device), num[s].to(device))
             local = torch.as_tensor(np.searchsorted(seqs, seq_idx[sel]), device=device)
             lp = F.log_softmax(logits[local, torch.as_tensor(pos[sel], device=device)].double(), dim=-1)
             out[sel] = lp.cpu().numpy()
+        _in_chunks(len(uniq), max(1, STEPS_PER_CHUNK // max_len), run)
     else:
         start = np.maximum(pos - window + 1, 0)
-        per_batch = max(1, STEPS_PER_CHUNK // window)
-        for b in range(0, len(seq_idx), per_batch):
-            s = torch.as_tensor(seq_idx[b:b + per_batch], device=device)
-            st = torch.as_tensor(start[b:b + per_batch], device=device)
-            p = torch.as_tensor(pos[b:b + per_batch], device=device)
-            t = torch.clamp(st[:, None] + torch.arange(window, device=device), max=max_len - 1)
-            logits = model(cat[s[:, None], t], num[s[:, None], t])
-            lp = F.log_softmax(logits[torch.arange(len(s), device=device), p - st].double(), dim=-1)
-            out[b:b + per_batch] = lp.cpu().numpy()
+
+        def run(lo, hi):
+            s, st = torch.as_tensor(seq_idx[lo:hi]), torch.as_tensor(start[lo:hi])
+            t = torch.clamp(st[:, None] + torch.arange(window), max=max_len - 1)
+            logits = model(cat[s[:, None], t].to(device), num[s[:, None], t].to(device))
+            last = torch.as_tensor(pos[lo:hi] - start[lo:hi], device=device)
+            lp = F.log_softmax(logits[torch.arange(hi - lo, device=device), last].double(), dim=-1)
+            out[lo:hi] = lp.cpu().numpy()
+        _in_chunks(len(seq_idx), max(1, STEPS_PER_CHUNK // window), run)
     return out
 
 
@@ -205,9 +224,10 @@ def train_fold(cfg, data, fold, seed, train_idx, val_idx, device, log=print, max
 
     norm = StepNormaliser(sensors=inputs["sensors"], time=inputs["time"], lgbm_features=inputs["lgbm_features"])
     norm.fit(data, inner_tr)
-    num = torch.as_tensor(norm.transform(data), device=device)
-    cat = torch.as_tensor(data.cat, device=device)
-    target = torch.as_tensor(data.target, device=device)
+    # The inputs stay in CPU memory and only batches go to the GPU, which may be shared with other processes.
+    num = torch.as_tensor(norm.transform(data))
+    cat = torch.as_tensor(data.cat)
+    target = torch.as_tensor(data.target)
 
     set_seed(SEED + 1000 * (fold + 1) + 100 * (seed + 1), deterministic=tr.get("deterministic", True))
     model = MODELS[cfg["model"]](n_num=num.shape[2], use_categoricals=inputs["categoricals"], **mp).to(device)
@@ -220,7 +240,7 @@ def train_fold(cfg, data, fold, seed, train_idx, val_idx, device, log=print, max
     else:
         win_seq, win_start, win_from = training_windows(data.lengths, inner_tr, window)
         units, batch = np.arange(len(win_seq)), tr["batch_size"] * max(1, round(T / window))  # same steps per batch
-        win_seq, win_start, win_from = (torch.as_tensor(a, device=device) for a in (win_seq, win_start, win_from))
+        win_seq, win_start, win_from = (torch.as_tensor(a) for a in (win_seq, win_start, win_from))
     va_seq, va_pos = positions(data.lengths, inner_va, MIN_PREFIX, MAX_PREFIX)
     va_y = data.target[va_seq, va_pos]
 
@@ -232,14 +252,16 @@ def train_fold(cfg, data, fold, seed, train_idx, val_idx, device, log=print, max
         order = units[torch.randperm(len(units), generator=gen).numpy()]
         for b in range(0, len(order), batch):
             if window >= T:
-                s = torch.as_tensor(order[b:b + batch], device=device)
-                logits, y = model(cat[s], num[s]), target[s]
+                s = torch.as_tensor(order[b:b + batch])
+                c, x, y = cat[s], num[s], target[s]
             else:
-                u = torch.as_tensor(order[b:b + batch], device=device)
-                s, t = win_seq[u][:, None], win_start[u][:, None] + torch.arange(window, device=device)
+                u = torch.as_tensor(order[b:b + batch])
+                s, t = win_seq[u][:, None], win_start[u][:, None] + torch.arange(window)
                 tc = torch.clamp(t, max=T - 1)  # clamped steps are padding or the last row: target -1
-                logits, y = model(cat[s, tc], num[s, tc]), target[s, tc]
+                c, x, y = cat[s, tc], num[s, tc], target[s, tc]
                 y = torch.where(t >= win_from[u][:, None], y, torch.full_like(y, -1))
+            y = y.to(device)
+            logits = model(c.to(device), x.to(device))
             loss = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), y.reshape(-1), ignore_index=-1)
             opt.zero_grad(set_to_none=True)
             loss.backward()
