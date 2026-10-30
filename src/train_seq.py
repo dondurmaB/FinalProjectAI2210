@@ -99,15 +99,16 @@ def trial_id(spec: dict, i: int) -> str:
 
 # --- determinism and devices --------------------------------------------------------------------
 
-def set_seed(seed: int) -> None:
+def set_seed(seed: int, deterministic: bool = True) -> None:
+    """Seeds everything; deterministic=False (smoke test only) measures what the deterministic kernels cost."""
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)  # also seeds every CUDA device
-    torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = False
+    torch.backends.cudnn.deterministic = deterministic
+    torch.backends.cudnn.benchmark = not deterministic
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
-    torch.use_deterministic_algorithms(True)
+    torch.use_deterministic_algorithms(deterministic)
 
 
 def device_info(device: torch.device) -> dict:
@@ -204,7 +205,7 @@ def train_fold(cfg, data, fold, seed, train_idx, val_idx, device, log=print, max
     cat = torch.as_tensor(data.cat, device=device)
     target = torch.as_tensor(data.target, device=device)
 
-    set_seed(SEED + 1000 * (fold + 1) + 100 * (seed + 1))
+    set_seed(SEED + 1000 * (fold + 1) + 100 * (seed + 1), deterministic=tr.get("deterministic", True))
     model = MODELS[cfg["model"]](n_num=num.shape[2], use_categoricals=inputs["categoricals"], **mp).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=tr["lr"], weight_decay=tr["weight_decay"])
     sched = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, factor=0.5, patience=tr["lr_patience"])
@@ -359,20 +360,25 @@ def run_experiment(exp_id, cfg, data, splits, examples, device, notes="", log=pr
 
 # --- smoke test ---------------------------------------------------------------------------------
 
-def smoke(cfg, data, splits, examples, device):
-    """One epoch on fold 0, twice with the same seed: checks the pipeline end to end and that the run is
-    bitwise repeatable. Nothing is logged."""
+def smoke(cfg, data, splits, examples, device, epochs=2):
+    """`epochs` epochs on fold 0, twice with deterministic kernels and once without: checks the pipeline end
+    to end, that the deterministic run is bitwise repeatable, and what determinism costs. Nothing is logged."""
     seq_fold = fold_of(splits).reindex(data.ids).to_numpy()
     tr, va = np.nonzero(seq_fold != 0)[0], np.nonzero(seq_fold == 0)[0]
-    preds = []
-    for attempt in (1, 2):
-        res = train_fold(cfg, data, 0, 0, tr, va, device, max_epochs=1)
+    preds, epoch_seconds = [], {}
+    for attempt, deterministic in [(1, True), (2, True), (3, False)]:
+        c = _merge(cfg, {"train": {"deterministic": deterministic}})
+        res = train_fold(c, data, 0, 0, tr, va, device, max_epochs=epochs)
         preds.append(predict_cutoffs(res, data, examples[examples["fold"] == 0], int(cfg["window"])))
-        print(f"attempt {attempt}: {res['seconds']:.0f}s, inner-val {res['inner_val_logloss']:.4f}, "
-              f"{res['n_params']:,} parameters, {res['n_num_inputs']} numeric inputs")
+        secs = [h["seconds"] for h in res["history"]]
+        epoch_seconds.setdefault(deterministic, []).extend(secs)
+        print(f"attempt {attempt} (deterministic={deterministic}): fold total {res['seconds']:.0f}s, epochs {secs}s, "
+              f"inner-val {res['inner_val_logloss']:.4f}, {res['n_params']:,} parameters, {res['n_num_inputs']} numeric inputs")
     s = score_cutoff_predictions(preds[0], examples[examples["fold"] == 0], EVENTS)
     same = np.array_equal(preds[0][EVENTS].to_numpy(), preds[1][EVENTS].to_numpy())
-    print(f"fold-0 cutoff log loss after 1 epoch: {s['mean']:.4f} | identical across repeats: {same}")
+    det, fast = np.median(epoch_seconds[True]), np.median(epoch_seconds[False])
+    print(f"fold-0 cutoff log loss after {epochs} epochs: {s['mean']:.4f} | deterministic repeats identical: {same}")
+    print(f"median epoch: deterministic {det:.1f}s vs non-deterministic {fast:.1f}s ({det / fast:.2f}x)")
     print(device_info(device))
     if not same:
         raise SystemExit("not deterministic")
