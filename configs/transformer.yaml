@@ -1,0 +1,34 @@
+# Causal Transformer (model D2), run by src/train_seq.py with the same protocol as the GRU
+# (DECISIONS #24-#29): fold-0 random search of 24 trials ranked by inner-validation score, then the
+# reported configurations on all 5 folds.
+
+base:
+  model: transformer
+  # Full history, as for the GRU (DECISIONS #25); the position embedding covers 256 steps.
+  window: 256
+  # The final GRU's inputs (E082): adding the LightGBM features did not help the GRU (E083).
+  inputs: {categoricals: true, sensors: true, time: true, lgbm_features: false}
+  model_params: {event_dim: 32, cat_dim: 4, d_model: 128, layers: 3, heads: 4, ff_mult: 4, dropout: 0.1}
+  # Transformers train poorly without a short learning-rate warmup (about 3 epochs at batch 64).
+  train: {batch_size: 64, lr: 0.0005, weight_decay: 0.01, max_epochs: 60, patience: 6, lr_patience: 2,
+          grad_clip: 1.0, warmup_steps: 200}
+  folds: [0]
+  seeds: [0]
+
+# Random search on fold 0 (E089-E112). Trial 0 is the base configuration above.
+search:
+  first_id: 89
+  n_trials: 24
+  space:
+    model_params.d_model: [64, 128, 192, 256]
+    model_params.layers: [2, 3, 4, 6]
+    model_params.heads: [2, 4, 8]
+    model_params.ff_mult: [2, 4]
+    model_params.dropout: [0.0, 0.1, 0.2, 0.3]
+    model_params.event_dim: [16, 32, 64]
+    train.lr: {log_uniform: [0.0001, 0.002]}
+    train.weight_decay: [0.0, 0.01, 0.1]
+    train.batch_size: [32, 64, 128]
+
+# Reported runs are added once the search has picked the final configuration.
+runs: {}
