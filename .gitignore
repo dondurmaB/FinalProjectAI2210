@@ -20,8 +20,9 @@ checkpoints/
 results/predictions/
 results/rollouts/
 
-# Cluster job logs
+# Cluster job logs, and cluster job outputs (rsynced to the laptop and committed there)
 logs/
+outputs/
 
 # OS / editor
 .DS_Store

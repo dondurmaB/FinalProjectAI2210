@@ -23,4 +23,7 @@ source .venv/bin/activate
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}" OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}" \
        MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
 export PYTHONUNBUFFERED=1
+# Outputs go to the git-ignored outputs/ folder, so the cluster's checkout stays clean and `git pull` always
+# works. On the laptop: rsync -a mbzuai-hpc:FinalProjectAI2210/outputs/ ./ and commit there.
+export EVENTFLOW_OUTPUT_DIR="$PWD/outputs"
 echo "host $(hostname) | job ${SLURM_JOB_ID:-none} | cpus ${SLURM_CPUS_PER_TASK:-?} | commit $(git rev-parse --short HEAD) | $(python --version)"

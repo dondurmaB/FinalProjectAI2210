@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from src.data import REPO_ROOT, add_next_event_target, load_test, load_test_labels, load_train, test_last_rows
+from src.data import OUTPUT_ROOT, REPO_ROOT, add_next_event_target, load_test, load_test_labels, load_train, test_last_rows
 from src.evaluation import multiclass_logloss
 from src.experiment_log import log_experiment
 from src.features import template_feature_columns
@@ -88,7 +88,9 @@ def main():
         results.append({"exp_id": exp_id, "model": mcfg["name"], "val_logloss": val_ll,
                         "val_logloss_testlike": val_tl_ll, "test_logloss": test_ll})
 
-    pd.DataFrame(results).round(4).to_csv(REPO_ROOT / "results" / "tables" / "baselines.csv", index=False)
+    tables_dir = OUTPUT_ROOT / "results" / "tables"
+    tables_dir.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(results).round(4).to_csv(tables_dir / "baselines.csv", index=False)
 
 
 if __name__ == "__main__":

@@ -67,13 +67,18 @@ sbatch jobs/04_gru_runs.sbatch E082   # named GRU runs from configs/gru.yaml
 ```
 
 **How code and results move.** Code is edited and committed on a laptop and pushed to GitHub; the
-cluster clone (`~/FinalProjectAI2210`) only pulls, then submits:
+cluster clone (`~/FinalProjectAI2210`) only pulls, then submits. Cluster jobs write every output
+(experiment log and run records, tables, figures, predictions, executed notebooks) to the git-ignored
+`outputs/` folder (`EVENTFLOW_OUTPUT_DIR`, set in `jobs/env.sh`), so the cluster checkout never changes.
+The outputs are copied back and committed on the laptop:
 
 ```bash
 git push origin <branch>                                              # laptop
 ssh mbzuai-hpc "cd ~/FinalProjectAI2210 && git pull --ff-only && sbatch jobs/<job>.sbatch"
-rsync -a mbzuai-hpc:FinalProjectAI2210/{experiments,results} .        # results back, then commit them
+rsync -a mbzuai-hpc:FinalProjectAI2210/outputs/ ./                    # results back, then commit them
 ```
+
+Without `EVENTFLOW_OUTPUT_DIR` (e.g. a local `./run_all.sh`), outputs are written into the repo directly.
 
 The repository is private; the cluster pulls with a read-only deploy key through the SSH host alias
 `github-eventflow` (remote `git@github-eventflow:dondurmaB/FinalProjectAI2210.git`; check with

@@ -7,8 +7,14 @@ set -euo pipefail
 cd "$(dirname "$0")"
 STAGES=(checksums tests eda validation lightgbm lgbm_search lgbm_tuning gru_search)
 
-run_notebook() {
-    jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=-1 "notebooks/$1.ipynb"
+run_notebook() {  # executed copies go to $EVENTFLOW_OUTPUT_DIR/notebooks if set (cluster), else in place
+    if [ -n "${EVENTFLOW_OUTPUT_DIR:-}" ]; then
+        mkdir -p "$EVENTFLOW_OUTPUT_DIR/notebooks"
+        jupyter nbconvert --to notebook --execute --ExecutePreprocessor.timeout=-1 \
+            --output-dir "$EVENTFLOW_OUTPUT_DIR/notebooks" "notebooks/$1.ipynb"
+    else
+        jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=-1 "notebooks/$1.ipynb"
+    fi
 }
 stage_checksums() {
     if command -v sha256sum >/dev/null; then (cd data && sha256sum -c CHECKSUMS.sha256)

@@ -31,9 +31,9 @@ import yaml
 from torch.nn import functional as F
 
 from src.calibration import apply_temperature, fit_temperature, reliability_table
-from src.data import REPO_ROOT, add_next_event_target, load_train
+from src.data import OUTPUT_ROOT, add_next_event_target, load_train
 from src.evaluation import paired_delta, score_cutoff_predictions
-from src.experiment_log import RUNS_DIR, log_experiment
+from src.experiment_log import log_experiment, run_json_path
 from src.features import EVENTS
 from src.models.gru import GRUModel
 from src.models.lgbm import inner_split
@@ -41,7 +41,7 @@ from src.seq_data import StepNormaliser, build_sequence_data
 from src.validation import MAX_PREFIX, MIN_PREFIX, N_CUTOFFS, SEED, cutoff_examples, fold_of, load_splits
 
 MODELS = {"gru": GRUModel}
-PRED_DIR = REPO_ROOT / "results" / "predictions"
+PRED_DIR = OUTPUT_ROOT / "results" / "predictions"
 INNER_FRAC = 0.1
 STEPS_PER_CHUNK = 2 ** 18  # inference batch size, in steps (sequences x time); small, as the GPU may be shared
 
@@ -439,7 +439,7 @@ def main():
     if args.smoke:
         smoke(spec["base"], data, splits, examples, device)
     for exp_id, cfg, notes in jobs:
-        if args.skip_done and (RUNS_DIR / f"{exp_id}.json").exists():
+        if args.skip_done and run_json_path(exp_id).exists():
             print(f"{exp_id}: already done, skipping")
             continue
         run_experiment(exp_id, cfg, data, splits, examples, device, notes)

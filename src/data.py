@@ -5,6 +5,10 @@ from pathlib import Path
 import pandas as pd
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+# Where runs write their outputs (experiment records, tables, figures, predictions, executed notebooks).
+# Default: the repo itself. Cluster jobs set EVENTFLOW_OUTPUT_DIR to the git-ignored <repo>/outputs, so the
+# cluster's checkout never changes; results are rsynced to the laptop and committed there.
+OUTPUT_ROOT = Path(os.environ.get("EVENTFLOW_OUTPUT_DIR", REPO_ROOT))
 TRAIN_FILE = "eventflow_train.csv"
 TEST_FILE = "eventflow_test.csv"
 TEST_LABELS_FILE = "eventflow_test_labels.csv"
