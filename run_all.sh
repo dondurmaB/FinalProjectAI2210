@@ -5,7 +5,7 @@
 # Expects the Python environment from requirements.txt to be active.
 set -euo pipefail
 cd "$(dirname "$0")"
-STAGES=(checksums tests eda validation lightgbm lgbm_search lgbm_tuning)
+STAGES=(checksums tests eda validation lightgbm lgbm_search lgbm_tuning gru_search)
 
 run_notebook() {
     jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=-1 "notebooks/$1.ipynb"
@@ -22,6 +22,9 @@ stage_lgbm_search() {  # sequential here; on the cluster jobs/03b_lgbm_search.sb
     for trial in $(seq 0 23); do python -m src.tune_lgbm --trial "$trial"; done
 }
 stage_lgbm_tuning() { run_notebook 03b_lightgbm_tuning; }
+stage_gru_search() {  # needs a GPU; on the cluster: jobs/04_gru_search.sbatch
+    python -m src.train_seq --config configs/gru.yaml $(for i in $(seq 0 23); do printf -- '--trial %d ' "$i"; done)
+}
 
 if [ $# -eq 0 ]; then set -- "${STAGES[@]}"; fi
 for stage in "$@"; do
