@@ -36,7 +36,7 @@ With the environment active, one command regenerates everything from the raw CSV
 numbered notebooks headless and stopping at the first error:
 
 ```bash
-./run_all.sh                       # checksums → tests → 01_eda → 02_validation → 03_lightgbm
+./run_all.sh                       # every stage below, in order
 ./run_all.sh validation lightgbm   # or only some stages
 ```
 
@@ -47,6 +47,9 @@ numbered notebooks headless and stopping at the first error:
 | `eda` | `notebooks/01_eda.ipynb` | `results/figures/eda_*`, `results/tables/eda_summary.json` |
 | `validation` | `notebooks/02_validation.ipynb`: folds, frozen cutoffs, baselines | `data/splits/folds_cutoffs.csv`, E004–E012 |
 | `lightgbm` | `notebooks/03_lightgbm.ipynb`: features, LightGBM, ablations | E013–E031, `results/tables/lgbm_*` |
+| `lgbm_search` | `src/tune_lgbm.py`: 24-trial LightGBM search | E032–E055 |
+| `lgbm_tuning` | `notebooks/03b_lightgbm_tuning.ipynb`: search table, final LightGBM, calibration | E056–E057 |
+| `gru_search` | `src/train_seq.py`: 24-trial GRU search on fold 0 (needs a GPU) | E058–E081 |
 
 Each experiment adds a row to `experiments/experiment_log.csv` and writes
 `experiments/runs/<id>.json`, which records the host and Slurm job that produced it. The three
@@ -60,7 +63,12 @@ spec sanity-check baselines on the test set (E001–E003) come from
 mkdir -p logs
 sbatch run_all.sbatch                 # the whole pipeline
 sbatch jobs/02_validation.sbatch      # one stage per job script in jobs/
+sbatch jobs/04_gru_runs.sbatch E082   # named GRU runs from configs/gru.yaml
 ```
+
+The repository is private; the cluster pulls with a read-only deploy key through the SSH host alias
+`github-eventflow` (remote `git@github-eventflow:dondurmaB/FinalProjectAI2210.git`). GPU jobs are
+limited to 1 GPU per user, so GPU runs execute one after another inside a job.
 
 ## Repository layout
 
@@ -73,7 +81,7 @@ sbatch jobs/02_validation.sbatch      # one stage per job script in jobs/
 | `results/` | Figures and tables used in the report |
 | `run_all.sh`, `run_all.sbatch` | Full pipeline, locally or as one cluster job |
 | `jobs/` | One cluster job script per stage; `jobs/env.sh` sets up the environment for all of them |
-| `tests/` | Leakage tests for the feature pipeline |
+| `tests/` | Leakage tests for the feature pipeline and the sequence-model inputs |
 | `docs/` | Project spec and course template |
 
 ## Rules we follow
