@@ -28,7 +28,41 @@ search:
     train.weight_decay: [0.0, 0.01, 0.1]
     train.batch_size: [32, 64, 128]
 
-# Reported runs are added here once the search has picked the final configuration (E082 on):
-# final config on 5 folds x 3 seeds, + LightGBM features (5 folds x 3 seeds), and the 5-fold
-# ablations: no sensors, no time gaps, history window 32 and 128.
-runs: {}
+# Reported runs (all 5 folds). E082 = the configuration of the best search trial by inner-validation
+# score (E066). Ablations use seed 0 and are compared fold by fold with E082's seed-0 run (DECISIONS #28).
+runs:
+  E082:
+    notes: "final GRU: config of search trial 8 (E066), 5 folds x 3 seeds"
+    model_params: {event_dim: 64, cat_dim: 4, d_input: 64, hidden: 128, layers: 2, dropout: 0.1}
+    train: {batch_size: 128, lr: 0.0016, weight_decay: 0.0}
+    folds: [0, 1, 2, 3, 4]
+    seeds: [0, 1, 2]
+  E083:
+    extends: E082
+    notes: "final GRU + LightGBM history features as extra inputs, 5 folds x 3 seeds"
+    inputs: {lgbm_features: true}
+  E084:
+    extends: E082
+    notes: "ablation: no sensors (and no sensor missing masks), seed 0"
+    inputs: {sensors: false}
+    seeds: [0]
+  E085:
+    extends: E082
+    notes: "ablation: no time gaps, seed 0"
+    inputs: {time: false}
+    seeds: [0]
+  E086:
+    extends: E082
+    notes: "ablation: history window 32 events, seed 0"
+    window: 32
+    seeds: [0]
+  E087:
+    extends: E082
+    notes: "ablation: history window 128 events, seed 0"
+    window: 128
+    seeds: [0]
+  E088:
+    extends: E082
+    notes: "ablation: events + time gaps only (the generator's inputs), seed 0"
+    inputs: {categoricals: false, sensors: false}
+    seeds: [0]
