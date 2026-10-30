@@ -66,9 +66,19 @@ sbatch jobs/02_validation.sbatch      # one stage per job script in jobs/
 sbatch jobs/04_gru_runs.sbatch E082   # named GRU runs from configs/gru.yaml
 ```
 
+**How code and results move.** Code is edited and committed on a laptop and pushed to GitHub; the
+cluster clone (`~/FinalProjectAI2210`) only pulls, then submits:
+
+```bash
+git push origin <branch>                                              # laptop
+ssh mbzuai-hpc "cd ~/FinalProjectAI2210 && git pull --ff-only && sbatch jobs/<job>.sbatch"
+rsync -a mbzuai-hpc:FinalProjectAI2210/{experiments,results} .        # results back, then commit them
+```
+
 The repository is private; the cluster pulls with a read-only deploy key through the SSH host alias
-`github-eventflow` (remote `git@github-eventflow:dondurmaB/FinalProjectAI2210.git`). GPU jobs are
-limited to 1 GPU per user, so GPU runs execute one after another inside a job.
+`github-eventflow` (remote `git@github-eventflow:dondurmaB/FinalProjectAI2210.git`; check with
+`ssh -T git@github-eventflow`). The cluster never pushes. GPU jobs are limited to 1 GPU per user, so
+GPU runs execute one after another inside a job.
 
 ## Repository layout
 
