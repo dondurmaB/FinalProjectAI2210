@@ -1,4 +1,4 @@
-"""Shared PyTorch training loop for the sequence models (GRU now, the Transformer later).
+"""Shared PyTorch training loop for the sequence models (GRU, Transformer).
 
     python -m src.train_seq --config configs/gru.yaml --run E058 --run E059   # runs from the config, in order
     python -m src.train_seq --config configs/gru.yaml --trial 3               # one random-search trial (fold 0)
@@ -36,11 +36,12 @@ from src.evaluation import paired_delta, score_cutoff_predictions
 from src.experiment_log import log_experiment, run_json_path
 from src.features import EVENTS
 from src.models.gru import GRUModel
+from src.models.transformer import TransformerModel
 from src.models.lgbm import inner_split
 from src.seq_data import StepNormaliser, build_sequence_data
 from src.validation import MAX_PREFIX, MIN_PREFIX, N_CUTOFFS, SEED, cutoff_examples, fold_of, load_splits
 
-MODELS = {"gru": GRUModel}
+MODELS = {"gru": GRUModel, "transformer": TransformerModel}
 PRED_DIR = OUTPUT_ROOT / "results" / "predictions"
 INNER_FRAC = 0.1
 STEPS_PER_CHUNK = 2 ** 18  # inference batch size, in steps (sequences x time); small, as the GPU may be shared
@@ -178,7 +179,7 @@ def predict_log_proba(model, cat, num, seq_idx, pos, window: int, max_len: int) 
             seqs = uniq[lo:hi]
             sel = np.nonzero(np.isin(seq_idx, seqs))[0]
             s = torch.as_tensor(seqs)
-            logits = model(cat[s].to(device), num[s].to(device))
+            logits = model.event_logits(model(cat[s].to(device), num[s].to(device)))
             local = torch.as_tensor(np.searchsorted(seqs, seq_idx[sel]), device=device)
             lp = F.log_softmax(logits[local, torch.as_tensor(pos[sel], device=device)].double(), dim=-1)
             out[sel] = lp.cpu().numpy()
@@ -189,7 +190,7 @@ def predict_log_proba(model, cat, num, seq_idx, pos, window: int, max_len: int) 
         def run(lo, hi):
             s, st = torch.as_tensor(seq_idx[lo:hi]), torch.as_tensor(start[lo:hi])
             t = torch.clamp(st[:, None] + torch.arange(window), max=max_len - 1)
-            logits = model(cat[s[:, None], t].to(device), num[s[:, None], t].to(device))
+            logits = model.event_logits(model(cat[s[:, None], t].to(device), num[s[:, None], t].to(device)))
             last = torch.as_tensor(pos[lo:hi] - start[lo:hi], device=device)
             lp = F.log_softmax(logits[torch.arange(hi - lo, device=device), last].double(), dim=-1)
             out[lo:hi] = lp.cpu().numpy()
@@ -245,7 +246,7 @@ def train_fold(cfg, data, fold, seed, train_idx, val_idx, device, log=print, max
     va_y = data.target[va_seq, va_pos]
 
     best = {"loss": np.inf, "epoch": 0, "state": None}
-    history = []
+    history, step, warmup = [], 0, int(tr.get("warmup_steps", 0))
     for epoch in range(1, (max_epochs or tr["max_epochs"]) + 1):
         model.train()
         t0, total, count = time.time(), 0.0, 0
@@ -261,8 +262,11 @@ def train_fold(cfg, data, fold, seed, train_idx, val_idx, device, log=print, max
                 c, x, y = cat[s, tc], num[s, tc], target[s, tc]
                 y = torch.where(t >= win_from[u][:, None], y, torch.full_like(y, -1))
             y = y.to(device)
-            logits = model(c.to(device), x.to(device))
-            loss = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), y.reshape(-1), ignore_index=-1)
+            if step < warmup:  # linear warmup of the learning rate over the first `warmup` batches
+                for g in opt.param_groups:
+                    g["lr"] = tr["lr"] * (step + 1) / warmup
+            step += 1
+            loss = model.loss(model(c.to(device), x.to(device)), {"event": y})
             opt.zero_grad(set_to_none=True)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), tr["grad_clip"])

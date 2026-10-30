@@ -4,10 +4,12 @@ Synthetic sequences only, so these run in seconds without the data files.
 """
 import numpy as np
 import pandas as pd
+import pytest
 import torch
 
 from src.features import ALL_SENSORS, EVENTS, VOCAB
 from src.models.gru import GRUModel
+from src.models.transformer import TransformerModel
 from src.seq_data import StepNormaliser, build_sequence_data
 from src.train_seq import positions, predict_log_proba, training_windows
 
@@ -80,26 +82,34 @@ def test_normaliser_fits_on_given_sequences_only():
             np.testing.assert_array_equal(x, y)
 
 
-def test_gru_output_is_causal():
+SMALL_MODELS = {
+    "gru": lambda n_num: GRUModel(n_num=n_num, hidden=16, d_input=16, layers=2),
+    "transformer": lambda n_num: TransformerModel(n_num=n_num, d_model=16, layers=2, heads=2, ff_mult=2),
+}
+
+
+@pytest.mark.parametrize("name", SMALL_MODELS)
+def test_output_is_causal(name):
     df, cut = synthetic(), 15
     torch.manual_seed(0)
     a, b = build_sequence_data(df), build_sequence_data(perturb_after(df, cut))
     norm = StepNormaliser().fit(a, np.arange(len(a.ids)))
-    model = GRUModel(n_num=norm.transform(a).shape[2], hidden=16, d_input=16, layers=2).eval()
+    model = SMALL_MODELS[name](norm.transform(a).shape[2]).eval()
     with torch.no_grad():
         la, lb = model(*inputs(a, norm)), model(*inputs(b, norm))
     torch.testing.assert_close(la[:, :cut + 1], lb[:, :cut + 1], rtol=0, atol=0)
     assert not torch.equal(la[:, cut + 2:], lb[:, cut + 2:])  # the check has power: later outputs do change
 
 
-def test_prediction_matches_a_pass_over_the_prefix_only():
+@pytest.mark.parametrize("name", SMALL_MODELS)
+def test_prediction_matches_a_pass_over_the_prefix_only(name):
     """Full-history and windowed predictions equal a forward pass over exactly the allowed steps."""
     df = synthetic()
     data = build_sequence_data(df)
     norm = StepNormaliser().fit(data, np.arange(len(data.ids)))
     cat, num = inputs(data, norm)
     torch.manual_seed(0)
-    model = GRUModel(n_num=num.shape[2], hidden=16, d_input=16, layers=1).eval()
+    model = SMALL_MODELS[name](num.shape[2]).eval()
     seq, pos = positions(data.lengths, np.arange(len(data.ids)))
     for window in (data.max_len, 7):
         lp = predict_log_proba(model, cat, num, seq, pos, window, data.max_len)

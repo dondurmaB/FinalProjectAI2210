@@ -10,10 +10,11 @@ import torch
 from torch import nn
 
 from src.features import EVENTS
+from src.models.sequence import SequenceModel
 from src.seq_data import SEQ_CATEGORICALS
 
 
-class GRUModel(nn.Module):
+class GRUModel(SequenceModel):
     def __init__(self, n_num: int, use_categoricals: bool = True, event_dim: int = 32, cat_dim: int = 4,
                  d_input: int = 128, hidden: int = 256, layers: int = 2, dropout: float = 0.3):
         super().__init__()
