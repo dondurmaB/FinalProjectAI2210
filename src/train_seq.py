@@ -1,0 +1,417 @@
+"""Shared PyTorch training loop for the sequence models (GRU now, the Transformer later).
+
+    python -m src.train_seq --config configs/gru.yaml --run E058 --run E059   # runs from the config, in order
+    python -m src.train_seq --config configs/gru.yaml --trial 3               # one random-search trial (fold 0)
+    python -m src.train_seq --config configs/gru.yaml --smoke                 # pipeline + determinism check, no logging
+
+Protocol (DECISIONS.md #24-#27):
+* Training is causal next-event prediction at every position: one forward pass per sequence (or per
+  history window) gives a prediction at every step, and the loss averages over all of them.
+* Per fold, the training systems are split into inner-train and inner-validation with the same
+  grouped split as LightGBM. Normalisation is fitted on inner-train, early stopping and the
+  temperature on inner-validation (positions with prefix 90-220). Fold k's validation systems are
+  only scored, at the frozen cutoffs, through src.evaluation.score_cutoff_predictions.
+* Fixed seeds and deterministic kernels, so a run can be repeated exactly on the same hardware.
+"""
+import os
+
+os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")  # deterministic cuBLAS; must be set before CUDA starts
+
+import argparse
+import copy
+import random
+import time
+
+import numpy as np
+import pandas as pd
+import torch
+import yaml
+from torch.nn import functional as F
+
+from src.calibration import apply_temperature, fit_temperature, reliability_table
+from src.data import REPO_ROOT, add_next_event_target, load_train
+from src.evaluation import paired_delta, score_cutoff_predictions
+from src.experiment_log import RUNS_DIR, log_experiment
+from src.features import EVENTS
+from src.models.gru import GRUModel
+from src.models.lgbm import inner_split
+from src.seq_data import StepNormaliser, build_sequence_data
+from src.validation import MAX_PREFIX, MIN_PREFIX, N_CUTOFFS, SEED, cutoff_examples, fold_of, load_splits
+
+MODELS = {"gru": GRUModel}
+PRED_DIR = REPO_ROOT / "results" / "predictions"
+INNER_FRAC = 0.1
+STEPS_PER_CHUNK = 2 ** 20  # inference batch size, in steps (sequences x time)
+
+
+# --- configuration -----------------------------------------------------------------------------
+
+def _merge(base: dict, over: dict) -> dict:
+    out = copy.deepcopy(base)
+    for k, v in over.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else copy.deepcopy(v)
+    return out
+
+
+def load_spec(path) -> dict:
+    with open(path) as f:
+        return yaml.safe_load(f)
+
+
+def run_config(spec: dict, run_id: str) -> dict:
+    """Config of a run: `base`, then the run it `extends` (recursively), then its own overrides."""
+    run = spec["runs"][run_id]
+    parent = run_config(spec, run["extends"]) if "extends" in run else spec["base"]
+    return _merge(parent, {k: v for k, v in run.items() if k != "extends"})
+
+
+def search_configs(spec: dict) -> list:
+    """Random-search trials: trial 0 = base; then distinct seeded draws from spec['search']['space'].
+
+    Space entries are lists (pick one) or {log_uniform: [lo, hi]}; keys are 'section.param'.
+    """
+    search = spec["search"]
+    rng = np.random.default_rng(SEED)
+    trials = [{}]
+    while len(trials) < search["n_trials"]:
+        draw = {}
+        for key, values in search["space"].items():
+            if isinstance(values, dict):
+                lo, hi = np.log10(values["log_uniform"])
+                draw[key] = float(f"{10 ** rng.uniform(lo, hi):.2g}")
+            else:
+                draw[key] = values[int(rng.integers(len(values)))]
+        if draw not in trials:
+            trials.append(draw)
+    configs = []
+    for draw in trials:
+        over = {}
+        for key, v in draw.items():
+            section, param = key.split(".")
+            over.setdefault(section, {})[param] = v
+        configs.append({"overrides": draw, "config": _merge(_merge(spec["base"], over), search.get("fixed", {}))})
+    return configs
+
+
+def trial_id(spec: dict, i: int) -> str:
+    return f"E{spec['search']['first_id'] + i:03d}"
+
+
+# --- determinism and devices --------------------------------------------------------------------
+
+def set_seed(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)  # also seeds every CUDA device
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
+    torch.use_deterministic_algorithms(True)
+
+
+def device_info(device: torch.device) -> dict:
+    info = {"device": str(device), "torch": torch.__version__, "cuda": torch.version.cuda,
+            "cudnn": torch.backends.cudnn.version() if torch.cuda.is_available() else None,
+            "cpu_threads": torch.get_num_threads()}
+    if device.type == "cuda":
+        info["gpu"] = torch.cuda.get_device_name(device)
+    return info
+
+
+# --- windows and prediction ---------------------------------------------------------------------
+
+def training_windows(lengths: np.ndarray, seq_idx: np.ndarray, window: int):
+    """Overlapping windows (stride window // 2) that give every position of a sequence exactly one
+    loss term, with at least window - stride earlier steps of context (fewer at the start).
+
+    Returns arrays (seq, start, loss_from): the loss of a window counts positions >= loss_from.
+    """
+    stride = max(1, window // 2)
+    seqs, starts, loss_from = [], [], []
+    for i in seq_idx:
+        last_target = lengths[i] - 2  # the last event has no next event
+        start = 0
+        while True:
+            first = 0 if start == 0 else start + window - stride
+            if first > last_target:
+                break
+            seqs.append(i), starts.append(start), loss_from.append(first)
+            start += stride
+    return np.array(seqs), np.array(starts), np.array(loss_from)
+
+
+@torch.no_grad()
+def predict_log_proba(model, cat, num, seq_idx, pos, window: int, max_len: int) -> np.ndarray:
+    """log p(next event) after step pos[i] of sequence seq_idx[i], using at most `window` steps of history
+    (steps pos - window + 1 .. pos). With window >= max_len, one pass per sequence covers all its positions."""
+    model.eval()
+    device = cat.device
+    out = np.empty((len(seq_idx), len(EVENTS)), dtype=np.float64)
+    if window >= max_len:
+        uniq = np.unique(seq_idx)
+        per_batch = max(1, STEPS_PER_CHUNK // max_len)
+        for b in range(0, len(uniq), per_batch):
+            seqs = uniq[b:b + per_batch]
+            sel = np.nonzero(np.isin(seq_idx, seqs))[0]
+            s = torch.as_tensor(seqs, device=device)
+            logits = model(cat[s], num[s])
+            local = torch.as_tensor(np.searchsorted(seqs, seq_idx[sel]), device=device)
+            lp = F.log_softmax(logits[local, torch.as_tensor(pos[sel], device=device)].double(), dim=-1)
+            out[sel] = lp.cpu().numpy()
+    else:
+        start = np.maximum(pos - window + 1, 0)
+        per_batch = max(1, STEPS_PER_CHUNK // window)
+        for b in range(0, len(seq_idx), per_batch):
+            s = torch.as_tensor(seq_idx[b:b + per_batch], device=device)
+            st = torch.as_tensor(start[b:b + per_batch], device=device)
+            p = torch.as_tensor(pos[b:b + per_batch], device=device)
+            t = torch.clamp(st[:, None] + torch.arange(window, device=device), max=max_len - 1)
+            logits = model(cat[s[:, None], t], num[s[:, None], t])
+            lp = F.log_softmax(logits[torch.arange(len(s), device=device), p - st].double(), dim=-1)
+            out[b:b + per_batch] = lp.cpu().numpy()
+    return out
+
+
+def positions(lengths, seq_idx, lo_prefix=1, hi_prefix=None):
+    """All (sequence, step) pairs with a next event and prefix length (step + 1) in [lo_prefix, hi_prefix]."""
+    seqs, pos = [], []
+    for i in seq_idx:
+        top = lengths[i] - 2 if hi_prefix is None else min(lengths[i] - 2, hi_prefix - 1)
+        p = np.arange(lo_prefix - 1, top + 1)
+        seqs.append(np.full(len(p), i)), pos.append(p)
+    return np.concatenate(seqs), np.concatenate(pos)
+
+
+def mean_nll(log_proba, y) -> float:
+    return float(-log_proba[np.arange(len(y)), y].mean())
+
+
+# --- one fold -----------------------------------------------------------------------------------
+
+def train_fold(cfg, data, fold, seed, train_idx, val_idx, device, log=print, max_epochs=None) -> dict:
+    """Train on the training systems of one fold; return predictions for its validation systems."""
+    start_time = time.time()
+    rows = pd.DataFrame({"sequence_id": data.ids[train_idx]})
+    is_tr, is_va = inner_split(rows, INNER_FRAC, SEED + 1000 * (fold + 1))  # the LightGBM inner split
+    inner_tr, inner_va = train_idx[is_tr], train_idx[is_va]
+    inputs, tr, mp = cfg["inputs"], cfg["train"], cfg["model_params"]
+    window, T = int(cfg["window"]), data.max_len
+
+    norm = StepNormaliser(sensors=inputs["sensors"], time=inputs["time"], lgbm_features=inputs["lgbm_features"])
+    norm.fit(data, inner_tr)
+    num = torch.as_tensor(norm.transform(data), device=device)
+    cat = torch.as_tensor(data.cat, device=device)
+    target = torch.as_tensor(data.target, device=device)
+
+    set_seed(SEED + 1000 * (fold + 1) + 100 * (seed + 1))
+    model = MODELS[cfg["model"]](n_num=num.shape[2], use_categoricals=inputs["categoricals"], **mp).to(device)
+    opt = torch.optim.AdamW(model.parameters(), lr=tr["lr"], weight_decay=tr["weight_decay"])
+    sched = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, factor=0.5, patience=tr["lr_patience"])
+    gen = torch.Generator().manual_seed(SEED + seed)
+
+    if window >= T:
+        units, batch = inner_tr, tr["batch_size"]
+    else:
+        win_seq, win_start, win_from = training_windows(data.lengths, inner_tr, window)
+        units, batch = np.arange(len(win_seq)), tr["batch_size"] * max(1, round(T / window))  # same steps per batch
+        win_seq, win_start, win_from = (torch.as_tensor(a, device=device) for a in (win_seq, win_start, win_from))
+    va_seq, va_pos = positions(data.lengths, inner_va, MIN_PREFIX, MAX_PREFIX)
+    va_y = data.target[va_seq, va_pos]
+
+    best = {"loss": np.inf, "epoch": 0, "state": None}
+    history = []
+    for epoch in range(1, (max_epochs or tr["max_epochs"]) + 1):
+        model.train()
+        t0, total, count = time.time(), 0.0, 0
+        order = units[torch.randperm(len(units), generator=gen).numpy()]
+        for b in range(0, len(order), batch):
+            if window >= T:
+                s = torch.as_tensor(order[b:b + batch], device=device)
+                logits, y = model(cat[s], num[s]), target[s]
+            else:
+                u = torch.as_tensor(order[b:b + batch], device=device)
+                s, t = win_seq[u][:, None], win_start[u][:, None] + torch.arange(window, device=device)
+                tc = torch.clamp(t, max=T - 1)  # clamped steps are padding or the last row: target -1
+                logits, y = model(cat[s, tc], num[s, tc]), target[s, tc]
+                y = torch.where(t >= win_from[u][:, None], y, torch.full_like(y, -1))
+            loss = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), y.reshape(-1), ignore_index=-1)
+            opt.zero_grad(set_to_none=True)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), tr["grad_clip"])
+            opt.step()
+            n = int((y >= 0).sum())
+            total, count = total + loss.item() * n, count + n
+        val_loss = mean_nll(predict_log_proba(model, cat, num, va_seq, va_pos, window, T), va_y)
+        sched.step(val_loss)
+        history.append({"epoch": epoch, "train_loss": total / count, "inner_val_loss": val_loss,
+                        "lr": opt.param_groups[0]["lr"], "seconds": round(time.time() - t0, 1)})
+        log(f"  fold {fold} seed {seed} epoch {epoch:3d}  train {total / count:.4f}  inner-val {val_loss:.4f}  "
+            f"lr {opt.param_groups[0]['lr']:.1e}  {time.time() - t0:.0f}s")
+        if val_loss < best["loss"]:
+            best = {"loss": val_loss, "epoch": epoch, "state": {k: v.detach().clone() for k, v in model.state_dict().items()}}
+        elif epoch - best["epoch"] >= tr["patience"]:
+            break
+    model.load_state_dict(best["state"])
+
+    inner_lp = predict_log_proba(model, cat, num, va_seq, va_pos, window, T)
+    temperature = fit_temperature(np.exp(inner_lp), va_y)
+    all_seq, all_pos = positions(data.lengths, val_idx)
+    all_lp = predict_log_proba(model, cat, num, all_seq, all_pos, window, T)
+    return {"model": model, "cat": cat, "num": num, "best_epoch": best["epoch"], "epochs": len(history),
+            "inner_val_logloss": best["loss"], "temperature": temperature, "history": history,
+            "all_positions_logloss": mean_nll(all_lp, data.target[all_seq, all_pos]),
+            "n_inner_train": len(inner_tr), "n_inner_val": len(inner_va), "n_num_inputs": int(num.shape[2]),
+            "n_params": sum(p.numel() for p in model.parameters()), "seconds": round(time.time() - start_time, 1)}
+
+
+def predict_cutoffs(fold_result, data, examples_k, window) -> pd.DataFrame:
+    """Probabilities at the fold's frozen cutoffs (the model sees events 0..prefix_len-1)."""
+    seq_idx = data.index_of(examples_k["sequence_id"].to_numpy())
+    pos = examples_k["prefix_len"].to_numpy() - 1
+    expected = examples_k["target"].map({e: i for i, e in enumerate(EVENTS)}).to_numpy()
+    assert (data.target[seq_idx, pos] == expected).all(), "sequence arrays and cutoff examples disagree"
+    lp = predict_log_proba(fold_result["model"], fold_result["cat"], fold_result["num"], seq_idx, pos, window, data.max_len)
+    proba = np.exp(lp)
+    proba /= proba.sum(axis=1, keepdims=True)
+    return pd.concat([examples_k[["sequence_id", "prefix_len"]].reset_index(drop=True),
+                      pd.DataFrame(proba, columns=EVENTS)], axis=1)
+
+
+# --- one experiment -----------------------------------------------------------------------------
+
+def describe_inputs(cfg) -> str:
+    i = cfg["inputs"]
+    parts = ["event embedding"] + (["other categorical embeddings"] if i["categoricals"] else []) + \
+            (["16 sensors + missing masks"] if i["sensors"] else []) + (["log gap"] if i["time"] else []) + \
+            (["LightGBM history features"] if i["lgbm_features"] else [])
+    return " + ".join(parts) + f"; history window {cfg['window']}"
+
+
+def validation_text(folds) -> str:
+    which = "fold 0 only (development)" if list(folds) == [0] else f"folds {list(folds)}"
+    return (f"5-fold GroupKFold (seed {SEED}), {which}; {N_CUTOFFS} frozen cutoffs/system, prefix {MIN_PREFIX}-{MAX_PREFIX} "
+            f"(data/splits/folds_cutoffs.csv); early stopping and temperature on the LightGBM inner 10% of "
+            f"training-fold systems at prefix {MIN_PREFIX}-{MAX_PREFIX}; train on all positions")
+
+
+def run_experiment(exp_id, cfg, data, splits, examples, device, notes="", log=print) -> dict:
+    folds, seeds = list(cfg.get("folds", [0])), list(cfg.get("seeds", [0]))
+    seq_fold = fold_of(splits).reindex(data.ids).to_numpy()
+    window = int(cfg["window"])
+    per_seed, fold_records, preds = {}, [], []
+    start = time.time()
+    for seed in seeds:
+        raw, scaled = [], []
+        for k in folds:
+            log(f"{exp_id}: fold {k}, seed {seed}")
+            res = train_fold(cfg, data, k, seed, np.nonzero(seq_fold != k)[0], np.nonzero(seq_fold == k)[0], device, log)
+            pred = predict_cutoffs(res, data, examples[examples["fold"] == k], window)
+            cal = pred.copy()
+            cal[EVENTS] = apply_temperature(pred[EVENTS].to_numpy(), res["temperature"])
+            raw.append(pred), scaled.append(cal)
+            preds.append(pred.assign(fold=k, seed=seed, temperature=res["temperature"]))
+            fold_records.append({"seed": seed, "fold": k, **{key: v for key, v in res.items() if key not in ("model", "cat", "num")}})
+            del res
+            if device.type == "cuda":
+                torch.cuda.empty_cache()
+        ex = examples[examples["fold"].isin(folds)]
+        r = score_cutoff_predictions(pd.concat(raw, ignore_index=True), ex, EVENTS)
+        c = score_cutoff_predictions(pd.concat(scaled, ignore_index=True), ex, EVENTS)
+        per_seed[seed] = {"cutoff_per_fold": r["per_fold"], "calibrated_per_fold": c["per_fold"]}
+
+    # Headline: per fold, the mean over seeds; the seed spread is the std of the seeds' fold-averaged scores.
+    per_fold = {k: float(np.mean([per_seed[s]["cutoff_per_fold"][k] for s in seeds])) for k in folds}
+    cal_fold = {k: float(np.mean([per_seed[s]["calibrated_per_fold"][k] for s in seeds])) for k in folds}
+    seed_means = {s: float(np.mean(list(per_seed[s]["cutoff_per_fold"].values()))) for s in seeds}
+    all_pos = {k: float(np.mean([r["all_positions_logloss"] for r in fold_records if r["fold"] == k])) for k in folds}
+    pooled = pd.concat(preds, ignore_index=True)
+    y = pooled[["sequence_id", "prefix_len"]].merge(examples, how="left")["target"]
+    y = y.map({e: i for i, e in enumerate(EVENTS)}).to_numpy()
+    proba, proba_cal = pooled[EVENTS].to_numpy(), pooled[EVENTS].to_numpy().copy()
+    for idx in pooled.groupby(["seed", "fold"]).indices.values():
+        proba_cal[idx] = apply_temperature(proba[idx], pooled["temperature"].iloc[idx[0]])
+    _, ece_raw = reliability_table(proba, y)
+    _, ece_cal = reliability_table(proba_cal, y)
+    PRED_DIR.mkdir(parents=True, exist_ok=True)
+    pooled.to_parquet(PRED_DIR / f"{exp_id}.parquet", index=False)
+
+    mean = float(np.mean(list(per_fold.values())))
+    std = float(np.std(list(per_fold.values()), ddof=1)) if len(folds) > 1 else ""
+    calib = paired_delta(per_fold, cal_fold) if len(folds) > 1 else {"delta": cal_fold[folds[0]] - per_fold[folds[0]]}
+    seed_note = f"; seed spread {np.std(list(seed_means.values()), ddof=1):.4f} over {len(seeds)} seeds" if len(seeds) > 1 else ""
+    log_experiment({
+        "exp_id": exp_id, "model": cfg["model"], "features": describe_inputs(cfg), "validation": validation_text(folds),
+        "hyperparameters": {k: cfg[k] for k in ("model_params", "inputs", "window", "train")},
+        "val_logloss": float(np.mean(list(all_pos.values()))), "val_logloss_testlike": mean, "val_testlike_std": std,
+        "test_logloss": "",
+        "notes": f"{notes}{seed_note}; temperature scaling Δ {calib['delta']:+.4f}, ECE {ece_raw:.4f} -> {ece_cal:.4f}".lstrip("; "),
+    }, details={
+        "cutoff_per_fold": per_fold, "calibrated_per_fold": cal_fold, "all_positions_per_fold": all_pos,
+        "per_seed": per_seed, "seed_means": seed_means, "folds": folds, "seeds": seeds,
+        "ece_uncalibrated": ece_raw, "ece_temperature": ece_cal, "temperature_delta": calib,
+        "fold_records": fold_records, "config": cfg, **device_info(device), "seconds": round(time.time() - start, 1),
+    })
+    log(f"{exp_id}: cutoffs {mean:.4f} (folds {folds}, seeds {seeds}) | temperature Δ {calib['delta']:+.4f} | "
+        f"ECE {ece_raw:.4f} -> {ece_cal:.4f} | {(time.time() - start) / 60:.1f} min")
+    return {"per_fold": per_fold, "mean": mean}
+
+
+# --- smoke test ---------------------------------------------------------------------------------
+
+def smoke(cfg, data, splits, examples, device):
+    """One epoch on fold 0, twice with the same seed: checks the pipeline end to end and that the run is
+    bitwise repeatable. Nothing is logged."""
+    seq_fold = fold_of(splits).reindex(data.ids).to_numpy()
+    tr, va = np.nonzero(seq_fold != 0)[0], np.nonzero(seq_fold == 0)[0]
+    preds = []
+    for attempt in (1, 2):
+        res = train_fold(cfg, data, 0, 0, tr, va, device, max_epochs=1)
+        preds.append(predict_cutoffs(res, data, examples[examples["fold"] == 0], int(cfg["window"])))
+        print(f"attempt {attempt}: {res['seconds']:.0f}s, inner-val {res['inner_val_logloss']:.4f}, "
+              f"{res['n_params']:,} parameters, {res['n_num_inputs']} numeric inputs")
+    s = score_cutoff_predictions(preds[0], examples[examples["fold"] == 0], EVENTS)
+    same = np.array_equal(preds[0][EVENTS].to_numpy(), preds[1][EVENTS].to_numpy())
+    print(f"fold-0 cutoff log loss after 1 epoch: {s['mean']:.4f} | identical across repeats: {same}")
+    print(device_info(device))
+    if not same:
+        raise SystemExit("not deterministic")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--config", required=True)
+    ap.add_argument("--run", action="append", default=[], help="run id from the config's `runs` (repeatable)")
+    ap.add_argument("--trial", type=int, action="append", default=[], help="random-search trial number (repeatable)")
+    ap.add_argument("--smoke", action="store_true")
+    ap.add_argument("--skip-done", action="store_true", help="skip runs that already have a run JSON (e.g. after a timeout)")
+    args = ap.parse_args()
+
+    spec = load_spec(args.config)
+    jobs = [(r, run_config(spec, r), spec["runs"][r].get("notes", "")) for r in args.run]
+    for i in args.trial:
+        t = search_configs(spec)[i]
+        jobs.append((trial_id(spec, i), t["config"], f"random-search trial {i}: {t['overrides'] or 'base config'}"))
+    configs = [c for _, c, _ in jobs] or [spec["base"]]
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    print(device_info(device), flush=True)
+
+    t0 = time.time()
+    train = load_train()
+    data = build_sequence_data(train, lgbm_features=any(c["inputs"]["lgbm_features"] for c in configs))
+    splits = load_splits()
+    examples = cutoff_examples(add_next_event_target(train), splits)
+    del train
+    print(f"data ready in {time.time() - t0:.0f}s: {len(data.ids)} sequences, max length {data.max_len}", flush=True)
+
+    if args.smoke:
+        smoke(spec["base"], data, splits, examples, device)
+    for exp_id, cfg, notes in jobs:
+        if args.skip_done and (RUNS_DIR / f"{exp_id}.json").exists():
+            print(f"{exp_id}: already done, skipping")
+            continue
+        run_experiment(exp_id, cfg, data, splits, examples, device, notes)
+
+
+if __name__ == "__main__":
+    main()
