@@ -275,8 +275,7 @@ Totals: **GPU ≈ 5.5 h** (budget 9), **CPU ≈ 19 h** (budget 30). Wall times f
 
 ## 6. Cluster queue
 
-**At the end (03:53):** the queue is empty: no jobs of mine and none of yours. Last push: see the
-commit that adds this line (`git log -1` on `validation-and-lgbm`).
+**At the end (03:53):** the queue is empty: no jobs of mine and none of yours. Last results commit: `8c2c658`; this report line is in the commit right after it (the last push of the night).
 
 Jobs not submitted by me, seen tonight (none were touched):
 - 23:12: none in the queue.
