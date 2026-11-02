@@ -5,7 +5,7 @@
 # Expects the Python environment from requirements.txt to be active.
 set -euo pipefail
 cd "$(dirname "$0")"
-STAGES=(checksums tests eda validation lightgbm lgbm_search lgbm_tuning lgbm_predictions gru_search gru_final transformer_search error_analysis)
+STAGES=(checksums tests eda validation lightgbm lgbm_search lgbm_tuning lgbm_predictions gru_search gru_final transformer_search transformer_final error_analysis)
 
 run_notebook() {  # executed copies go to $EVENTFLOW_OUTPUT_DIR/notebooks if set (cluster), else in place
     if [ -n "${EVENTFLOW_OUTPUT_DIR:-}" ]; then
@@ -37,6 +37,9 @@ stage_gru_final() {  # E082, 5 folds x 3 seeds (~26 GPU-minutes); saves its cuto
 }
 stage_transformer_search() {  # needs a GPU; on the cluster: jobs/05_transformer_search.sbatch
     python -m src.train_seq --config configs/transformer.yaml $(for i in $(seq 0 23); do printf -- '--trial %d ' "$i"; done)
+}
+stage_transformer_final() {  # E113, 5 folds x 3 seeds (~1 GPU-hour); saves its cutoff + inner-validation predictions
+    python -m src.train_seq --config configs/transformer.yaml --run E113
 }
 stage_error_analysis() { run_notebook 06_error_analysis; }  # needs E082's and E056's predictions
 

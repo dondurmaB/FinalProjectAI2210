@@ -52,7 +52,6 @@ Agreed 2026-10-28. One line of justification each; details in `PLAN.md`.
 
 ## TODO when mbzuai-hpc is reachable again
 
-- [ ] `run_all.sh`: add the Transformer final stage once its run id is fixed (`gru_final` and `lgbm_predictions` already save cutoff and inner-validation predictions, #42).
 - [ ] Final reproducibility run: `run_all.sbatch` must first clear `outputs/` (after the previous results are rsynced and committed), so no stale file can feed a later stage; it must also include the GRU, Transformer and generator stages.
 - [x] Verify the data and a clean install on the cluster: `sbatch jobs/00_env_check.sbatch` (checksums, `pip install -r requirements.txt`, imports, tests).
 - [x] GPU driver check: `sbatch jobs/gpu_check.sbatch` (needs the owner's OK: GPU job), then pin `torch` in `requirements.txt` to a build that supports that driver. Done 2026-10-29: RTX 5000 Ada, driver 570.195 (CUDA 12.8) → `torch==2.9.1` (cu128), CUDA verified in job 253985.

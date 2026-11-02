@@ -30,5 +30,43 @@ search:
     train.weight_decay: [0.0, 0.01, 0.1]
     train.batch_size: [32, 64, 128]
 
-# Reported runs are added once the search has picked the final configuration.
-runs: {}
+# Reported runs (all 5 folds). E113 = the configuration of the best search trial by inner-validation
+# score (E091, trial 2). Ablations (DECISIONS #39) use seed 0 and are compared fold by fold with E113's
+# seed-0 run; the seed spread of E113 is the noise yardstick.
+runs:
+  E113:
+    notes: "final Transformer: config of search trial 2 (E091), 5 folds x 3 seeds"
+    model_params: {event_dim: 32, cat_dim: 4, d_model: 192, layers: 6, heads: 4, ff_mult: 4, dropout: 0.3}
+    train: {batch_size: 32, lr: 0.00079, weight_decay: 0.0}
+    folds: [0, 1, 2, 3, 4]
+    seeds: [0, 1, 2]
+  E114:
+    extends: E113
+    notes: "ablation: no sensors (and no sensor missing masks), seed 0"
+    inputs: {sensors: false}
+    seeds: [0]
+  E115:
+    extends: E113
+    notes: "ablation: no time gaps, seed 0"
+    inputs: {time: false}
+    seeds: [0]
+  E116:
+    extends: E113
+    notes: "ablation: history window 32 events, seed 0"
+    window: 32
+    seeds: [0]
+  E117:
+    extends: E113
+    notes: "ablation: history window 128 events, seed 0"
+    window: 128
+    seeds: [0]
+  E118:
+    extends: E113
+    notes: "ablation: events + time gaps only (the generator's inputs), seed 0"
+    inputs: {categoricals: false, sensors: false}
+    seeds: [0]
+  E119:
+    extends: E113
+    notes: "ablation: no position embeddings (order only through the causal mask and the gap inputs), seed 0"
+    model_params: {positions: false}
+    seeds: [0]
