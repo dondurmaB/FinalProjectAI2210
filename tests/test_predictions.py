@@ -44,7 +44,7 @@ def test_train_fold_returns_its_inner_validation_predictions():
     cfg = {"model": "gru", "window": 256, "inputs": {"categoricals": False, "sensors": False, "time": True, "lgbm_features": False},
            "model_params": {"event_dim": 8, "d_input": 16, "hidden": 16, "layers": 1, "dropout": 0.0},
            "train": {"batch_size": 8, "lr": 0.01, "weight_decay": 0.0, "max_epochs": 1, "patience": 1, "lr_patience": 1,
-                     "grad_clip": 1.0}}
+                     "grad_clip": 1.0, "warmup_steps": 2}}  # warmup as in the Transformer's configuration
     train_idx, val_idx = np.arange(25), np.arange(25, 30)
     res = train_fold(cfg, data, FOLD, 0, train_idx, val_idx, torch.device("cpu"), log=lambda *_: None)
     pred = res["inner_pred"]

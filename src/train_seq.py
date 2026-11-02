@@ -293,8 +293,8 @@ def train_fold(cfg, data, fold, seed, train_idx, val_idx, device, log=print, max
                 y = torch.where(t >= win_from[u][:, None], y, torch.full_like(y, -1))
             y = y.to(device)
             if step < warmup:  # linear warmup of the learning rate over the first `warmup` batches
-                for g in opt.param_groups:
-                    g["lr"] = tr["lr"] * (step + 1) / warmup
+                for group in opt.param_groups:
+                    group["lr"] = tr["lr"] * (step + 1) / warmup
             step += 1
             loss = model.loss(model(c.to(device), x.to(device)), {"event": y, "log_gap": g.to(device)})
             opt.zero_grad(set_to_none=True)
