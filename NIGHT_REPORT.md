@@ -4,14 +4,24 @@ Kept up to date during the night; the last section shows the state at the last u
 
 ## 1. Summary
 
-- Done: E056 refit, notebook 06 with the GRU-vs-LightGBM section, Transformer search, Transformer final E113
-  (1.4957, worse than LightGBM and the GRU).
-- Done: E082 rerun (identical scores).
-- Done: ensembles (best: LightGBM + GRU [+ Transformer], log-probability averaging, −0.0075 vs GRU).
-- Done: Transformer ablations (window 32 helps the Transformer by −0.044), generator training.
-- Done: generator rollouts + diagnostics (B at T = 1 is at the real-vs-real floor on every diagnostic).
-- Remaining: results tables (CPU 3). GPU chain finished: 269614 (E082 rerun) → 269615 (ablations) → 269616 (generators).
-- Current best model by local CV: GRU E082, 1.4454 (temperature-scaled), 5 folds × 3 seeds.
+**Everything on tonight's list finished; nothing failed during the night.** Budgets used: about
+5.5 of 9 GPU-hours and 19 of 30 CPU-hours.
+
+- **Transformer:** search done; the final E113 (trial 2's configuration, 5 folds × 3 seeds) scores
+  **1.4957** (temperature-scaled, rule applied: 5/5 folds). That is worse than the GRU by 0.050 and worse
+  than LightGBM by 0.015, in 5/5 folds both. Ablations: **the shorter the window, the better the
+  Transformer** (window 32: −0.044, 5/5); removing position embeddings also helps (−0.012).
+- **GRU:** E082 rerun reproduces every logged score exactly; its inner-validation predictions are saved.
+- **Ensembles:** LightGBM + GRU by log-probability averaging is **1.4378, −0.0075 vs the GRU (5/5
+  folds)**; adding the Transformer adds −0.0002 (3/5). No winner picked.
+- **Generator (fold 0):** the 8-component mixture at T = 1 matches the real-vs-real floor on every
+  diagnostic, with no memorisation beyond the real level; the single log-normal misses the gap
+  distribution (4.7× the floor). Event heads are no worse than E088.
+- **Error analysis:** the GRU beats LightGBM on all 14 classes (notebook 06, executed).
+- **Results tables and figures:** `results/tables/report_*.csv` (sections 1–6) and
+  `results/figures/report_{3,4,6}_*.png`.
+- **Current best single model by local CV:** GRU E082, 1.4454 (temperature-scaled). Best number
+  overall: the LightGBM + GRU (+ Transformer) ensembles, 1.4376–1.4378 (decision is yours).
 
 ## 2. Results
 
@@ -189,6 +199,22 @@ continuations, mean (± std) over the 10 rollouts. Gaps compared on the clipped 
 - PLAN §6 listed the sweep as T = 0.7/1.3; I used your 0.8/1.2.
 - Five random (not selected) examples: `results/tables/generation_examples_fold0.md`.
 
+### CPU 3. Results tables and figures (done, job 269826, `src/report_tables.py`)
+
+One table per report section, built from the run records (no prose):
+
+| File | Contents |
+|---|---|
+| `report_1_baselines.csv` | uniform, transition table, template LR on the frozen folds |
+| `report_2_lgbm_ablations.csv` | feature groups added to the current row / removed from all (25% rows), paired Δ |
+| `report_3_model_comparison.csv` + figure | baselines, LightGBM, GRU, Transformer: CV ± fold std, Δ vs LightGBM and vs the best, temperature use, seed noise |
+| `report_4_seq_ablations.csv` + figure | GRU and Transformer ablations side by side: Δ, folds agreeing, folds above seed noise |
+| `report_5_ensemble*.csv` | ensembles: per-fold scores; weights per fold and seed |
+| `report_6_generator_*.csv/.md` + figure | diagnostics per horizon block, event heads vs E088, 5 example continuations |
+
+`run_all.sh` does not run `src/report_tables.py` yet (it would go last); I left `run_all.sh`
+otherwise untouched, as asked.
+
 ### CPU 1. E056 refit and notebook 06 (done)
 
 - The refit (job 269491) reproduces E056's logged fold scores (differences below 1e-14) and saved
@@ -204,6 +230,9 @@ continuations, mean (± std) over the 10 rollouts. Gaps compared on the clipped 
 
 ## 3. Compute used
 
+Totals: **GPU ≈ 5.5 h** (budget 9), **CPU ≈ 19 h** (budget 30). Wall times from the job logs
+(`sacct` was unavailable: its database refused connections all night).
+
 | Job | What | Resources | Wall time | Use |
 |---|---|---|---|---|
 | 269480 | Transformer search, 1st submission (failed on its first batch) | 1 GPU | < 1 min | ~0.0 GPU-h |
@@ -214,10 +243,13 @@ continuations, mean (± std) over the 10 rollouts. Gaps compared on the clipped 
 | 269615 | Transformer ablations E114–E119 | 1 GPU, 8 CPUs | ~2.5 h | 2.50 GPU-h |
 | 269616 | Generators E120 (B), E121 (A), fold 0 | 1 GPU, 8 CPUs | ~3 min | 0.05 GPU-h |
 | 269824 | Generator rollouts + diagnostics | 4 CPUs | ~4 min | 0.3 CPU-h |
+| 269826 | Results tables and figures | 1 CPU | < 1 min | ~0 |
 | 269491 | E056 refit (cutoff + inner-validation predictions) | 16 CPUs | 68 min | 18.1 CPU-h |
 | 269591, 269600 | notebook 06 (twice: wording, then section 5 text) | 4 CPUs | 1 min each | 0.1 CPU-h |
 
 ## 4. Failures
+
+- **During the night: none.** Every job finished on its first submission.
 
 - **269480 (before the night):** the learning-rate warmup loop overwrote the next-gap batch variable (my bug,
   from the generator commit); only the Transformer uses warmup. Fixed in `2968a20` with a test that fails
@@ -243,7 +275,10 @@ continuations, mean (± std) over the 10 rollouts. Gaps compared on the clipped 
 
 ## 6. Cluster queue
 
-Jobs not submitted by me, seen tonight:
+**At the end (03:53):** the queue is empty: no jobs of mine and none of yours. Last push: see the
+commit that adds this line (`git log -1` on `validation-and-lgbm`).
+
+Jobs not submitted by me, seen tonight (none were touched):
 - 23:12: none in the queue.
 - 22:08 (before the night): 269478, 269489 `dof-eval-natural` and 269479 `dof-noise-floor` (ws-ia).
 - 23:17: 269583 `dof-eval-split`, ws-ia, 4 CPUs, ws-l1-008 (running; gone by 23:20).
