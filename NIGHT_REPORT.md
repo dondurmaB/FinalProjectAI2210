@@ -4,8 +4,9 @@ Kept up to date during the night; the last section shows the state at the last u
 
 ## 1. Summary
 
-- Done: E056 refit, notebook 06 with the GRU-vs-LightGBM section, Transformer search.
-- In progress: GPU chain 269613 (E113) → 269614 (E082 rerun) → 269615 (ablations) → 269616 (generators).
+- Done: E056 refit, notebook 06 with the GRU-vs-LightGBM section, Transformer search, Transformer final E113
+  (1.4957, worse than LightGBM and the GRU).
+- In progress: GPU chain 269614 (E082 rerun) → 269615 (ablations) → 269616 (generators).
 - Current best model by local CV: GRU E082, 1.4454 (temperature-scaled), 5 folds × 3 seeds.
 
 ## 2. Results
@@ -43,6 +44,25 @@ Fold 0, seed 0, same protocol as the GRU search; ranked by the inner-validation 
 - **Final config, by the pre-approved rule:** E113 = E091's configuration, 5 folds × 3 seeds;
   ablations E114–E119 as in decision #39.
 
+### GPU 2. Transformer final E113 (done, job 269613, 76 min)
+
+E091's configuration, 5 folds × 3 seeds (fold 0 seed 0 reproduces E091 exactly).
+
+| Fold | 0 | 1 | 2 | 3 | 4 | CV |
+|---|---|---|---|---|---|---|
+| E113 uncalibrated (3-seed mean) | 1.4895 | 1.5130 | 1.4948 | 1.5001 | 1.5029 | 1.5001 ± 0.0089 |
+| E113 temperature-scaled | 1.4852 | 1.5088 | 1.4907 | 1.4942 | 1.4996 | **1.4957 ± 0.0089** |
+
+- **Temperature rule (≥ 4/5 folds):** scaling helps in 5/5 folds (−0.0044 on average), so the
+  Transformer is reported temperature-scaled, like the GRU. T = 1.05–1.11 in every fold and seed
+  (overconfident); ECE 0.031 → 0.007.
+- **vs GRU E082 (1.4454):** **+0.050 ± 0.005, worse in 5/5 folds** (per fold +0.045 to +0.055).
+- **vs LightGBM E056 (1.4807):** **+0.015 ± 0.006, worse in 5/5 folds**.
+- **Seed noise:** the std over seeds of a fold's score is 0.0039 for the Transformer vs 0.0018 for the
+  GRU (seed means 1.5026 / 1.4976 / 1.5000). The GRU–Transformer gap is about 13× the Transformer's seed noise.
+- Best epochs 17–29; no sign of over-fitting (as in the search).
+- `run_all.sh` has the `transformer_final` stage; predictions (cutoff + inner validation) saved.
+
 ### CPU 1. E056 refit and notebook 06 (done)
 
 - The refit (job 269491) reproduces E056's logged fold scores (differences below 1e-14) and saved
@@ -62,7 +82,7 @@ Fold 0, seed 0, same protocol as the GRU search; ranked by the inner-validation 
 |---|---|---|---|---|
 | 269480 | Transformer search, 1st submission (failed on its first batch) | 1 GPU | < 1 min | ~0.0 GPU-h |
 | 269492 | Transformer search E089–E112 | 1 GPU, 8 CPUs | 88 min | 1.47 GPU-h |
-| 269613 | Transformer final E113 | 1 GPU | queued | (est. 1.1 GPU-h) |
+| 269613 | Transformer final E113 | 1 GPU, 8 CPUs | 77 min | 1.28 GPU-h |
 | 269614 | E082 rerun with verification | 1 GPU | queued | (est. 0.45 GPU-h) |
 | 269615 | Transformer ablations E114–E119 | 1 GPU | queued | (est. 2.5 GPU-h) |
 | 269616 | Generators E120 (B), E121 (A), fold 0 | 1 GPU | queued | (est. 0.2 GPU-h) |
