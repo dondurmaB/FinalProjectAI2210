@@ -179,6 +179,34 @@ def ablation_figure(table: pd.DataFrame):
     plt.close(fig)
 
 
+GEN_METRICS = {"js_trigram": "JS trigram", "distinct_4": "distinct-4", "verbatim_10gram": "verbatim 10-gram share",
+               "transition_l1": "transition L1", "w1_log_gap": "W1 log gap", "w1_burst_length": "W1 burst length"}
+
+
+def generator_figure(table: pd.DataFrame):
+    """Key diagnostics (steps 1-30) of each sampler at T = 1, ± std over rollouts; the dashed line is the
+    real-vs-real level, the target."""
+    import matplotlib.pyplot as plt
+    samplers = [c for c in ("transition sampler", "E120 T=1", "E121 T=1") if c in table]
+    names = {"transition sampler": "transition sampler", "E120 T=1": "B: 8 log-normals", "E121 T=1": "A: 1 log-normal"}
+    fig, axes = plt.subplots(2, 3, figsize=(10, 4.6))
+    for ax, (metric, label) in zip(axes.ravel(), GEN_METRICS.items()):
+        row = table.loc[(metric, "1-30")]
+        ax.axvline(row["real B vs A"], color=MUTED, linestyle="--", linewidth=1)
+        for i, c in enumerate(samplers):
+            ax.errorbar(row[c], i, xerr=row.get(c + " std", 0), fmt="o", ms=6, color=SERIES["GRU"], elinewidth=2,
+                        capsize=0, mec="white", mew=1.5)
+        ax.set_yticks(range(len(samplers)), [names[c] for c in samplers] if ax in axes[:, 0] else [""] * len(samplers))
+        ax.set_ylim(len(samplers) - 0.5, -0.5)
+        ax.set_title(label, color=INK, fontsize=10)
+        _axes(ax)
+        ax.tick_params(axis="x", labelsize=8)
+    fig.suptitle("Generated vs real continuations, fold 0 (dashed: real vs real)", color=INK, fontsize=11)
+    fig.tight_layout()
+    fig.savefig(FIGURES / "report_6_generator_diagnostics.png", dpi=200)
+    plt.close(fig)
+
+
 def main():
     TABLES.mkdir(parents=True, exist_ok=True)
     FIGURES.mkdir(parents=True, exist_ok=True)
@@ -202,6 +230,11 @@ def main():
             if (root / "results" / "tables" / src).exists():
                 shutil.copyfile(root / "results" / "tables" / src, TABLES / dst)
                 break
+    for root in (OUTPUT_ROOT, REPO_ROOT):
+        gen = root / "results" / "tables" / "generation_diagnostics_fold0.csv"
+        if gen.exists():
+            generator_figure(pd.read_csv(gen, index_col=[0, 1]))
+            break
     with pd.option_context("display.width", 250, "display.max_columns", 30, "display.float_format", "{:.4f}".format):
         for name, table in tables.items():
             print(f"\n{name}\n{table}")
