@@ -53,3 +53,16 @@ def test_train_fold_returns_its_inner_validation_predictions():
     y = data.target[seq, pred["prefix_len"].to_numpy() - 1]
     p = pred[EVENTS].to_numpy()[np.arange(len(pred)), y]
     assert np.isclose(-np.log(p).mean(), res["inner_val_logloss"], atol=1e-5)  # the score early stopping saw
+
+
+def test_a_rerun_must_reproduce_the_logged_scores(monkeypatch):
+    import pytest
+    import src.train_seq as ts
+    per_seed = {0: {"cutoff_per_fold": {0: 1.25, 1: 1.5}, "calibrated_per_fold": {0: 1.2, 1: 1.4}}}
+    logged = {"details": {"per_seed": {"0": {"cutoff_per_fold": {"0": 1.25, "1": 1.5},
+                                             "calibrated_per_fold": {"0": 1.2, "1": 1.4}}}}}
+    monkeypatch.setattr(ts, "load_run", lambda exp_id: logged)
+    assert ts.verify_rerun("E000", per_seed, log=lambda *_: None)["identical"]
+    per_seed[0]["calibrated_per_fold"][1] += 1e-12
+    with pytest.raises(SystemExit):
+        ts.verify_rerun("E000", per_seed, log=lambda *_: None)

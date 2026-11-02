@@ -129,3 +129,24 @@ def test_loss_is_event_ce_plus_gap_nll():
     lp = model.gap_log_prob(out, batch["event"], torch.nan_to_num(batch["log_gap"])).detach().numpy()
     ce = torch.nn.functional.cross_entropy(out[0][torch.as_tensor(valid)], batch["event"][torch.as_tensor(valid)]).item()
     assert np.isclose(model.loss(out, batch).item(), ce - lp[valid].mean(), rtol=1e-5)
+
+
+def test_saved_generator_reloads_and_is_scored_like_the_references(tmp_path, monkeypatch):
+    import src.generate as gen
+    from src.generation_eval import N_ROLLOUTS, fold_setup
+    data = build_sequence_data(synthetic(n_seq=24, min_len=125, max_len=140))
+    model, norm = small_generator(data, bounds=BOUNDS)
+    cfg = {"model_params": {"event_dim": 8, "d_input": 16, "hidden": 16, "layers": 2, "n_components": 3,
+                            "gap_hidden": 8, "gap_bounds": list(BOUNDS)}}
+    torch.save({"state_dict": model.state_dict(), "norm_stats": norm.stats, "config": cfg}, tmp_path / "E999_fold0_seed0.pt")
+    monkeypatch.setattr(gen, "MODEL_DIR", tmp_path)
+    loaded, stats = gen.load_generator("E999", 0)
+    train_idx, val_idx = np.arange(12), np.arange(12, 24)
+    fs = fold_setup(data, train_idx, val_idx)
+    ev, lg = gen.sample_continuations(loaded, stats, data, val_idx, fs.prefix, seed=3)
+    again = gen.sample_continuations(model, norm.stats, data, val_idx, fs.prefix, seed=3)
+    np.testing.assert_array_equal(ev, again[0])  # the reloaded model samples exactly like the trained one
+    summary, dup = fs.score(lambda rows, rng: (ev, lg))
+    assert ev.shape == (len(val_idx) * N_ROLLOUTS, 30) and np.isfinite(summary["mean"][("js_marginal", "1-30")])
+    text = gen.examples_markdown(fs, val_idx, data, (ev, lg), "test")
+    assert text.count("## System") == gen.N_EXAMPLES and text.count("generated 3:") == gen.N_EXAMPLES

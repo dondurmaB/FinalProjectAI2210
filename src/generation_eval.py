@@ -295,31 +295,52 @@ def score_sampler(sample, real: Continuations, a: np.ndarray, b: np.ndarray, ind
     return summarise(per_rollout), dup
 
 
+@dataclass
+class FoldSetup:
+    """What every sampler on one fold is scored with: the held-out prefixes and their real continuations,
+    halves A and B, the training n-gram index, the burst threshold and the most common event types."""
+    events: np.ndarray
+    prefix: np.ndarray
+    real: Continuations
+    a: np.ndarray
+    b: np.ndarray
+    index: "NgramIndex"
+    threshold: float
+    top_events: np.ndarray
+
+    def score(self, sample, n_rollouts: int = N_ROLLOUTS, seed: int = SEED + 2):
+        """score_sampler on this fold's prefixes (see there)."""
+        return score_sampler(sample, self.real, self.a, self.b, self.index, self.threshold, self.top_events,
+                             n_rollouts, seed)
+
+
+def fold_setup(data, train_idx: np.ndarray, val_idx: np.ndarray, seed: int = SEED) -> FoldSetup:
+    events = event_codes(data)
+    tr_ev, tr_gap, tr_len = events[train_idx], data.log_gap[train_idx], data.lengths[train_idx]
+    valid = np.arange(events.shape[1])[None, :] < tr_len[:, None]
+    prefix = evaluation_prefixes(data.lengths[val_idx], seed=seed)
+    a, b = halves(len(val_idx), seed=seed + 1)
+    return FoldSetup(events=events, prefix=prefix, real=real_continuations(events, data.log_gap, val_idx, prefix),
+                     a=a, b=b, index=NgramIndex(tr_ev, tr_len),
+                     threshold=float(np.quantile(tr_gap[:, 1:][valid[:, 1:]], BURST_QUANTILE)),
+                     top_events=np.argsort(-np.bincount(tr_ev[valid], minlength=N_EVENTS))[:N_TOP_EVENTS])
+
+
 def reference_table(data, train_idx: np.ndarray, val_idx: np.ndarray, n_rollouts: int = N_ROLLOUTS,
                     seed: int = SEED) -> pd.DataFrame:
     """Both references on one fold: real vs real (B against A) and the transition sampler (one rollout
     per B prefix against A, mean ± std over rollouts). For the absolute metrics (distinct-n, verbatim
     shares, longest match, burst means) the real column is half B's own value: the natural level."""
-    events = event_codes(data)
-    tr_ev, tr_gap, tr_len = events[train_idx], data.log_gap[train_idx], data.lengths[train_idx]
-    index = NgramIndex(tr_ev, tr_len)
-    valid = np.arange(events.shape[1])[None, :] < tr_len[:, None]
-    threshold = float(np.quantile(tr_gap[:, 1:][valid[:, 1:]], BURST_QUANTILE))
-    top_events = np.argsort(-np.bincount(tr_ev[valid], minlength=N_EVENTS))[:N_TOP_EVENTS]
-
-    prefix = evaluation_prefixes(data.lengths[val_idx], seed=seed)
-    real = real_continuations(events, data.log_gap, val_idx, prefix)
-    a, b = halves(len(val_idx), seed=seed + 1)
-    floor = diagnostics(real.take(b), real.take(a), index, threshold, top_events)
-
-    sampler = TransitionSampler().fit(tr_ev, tr_gap, tr_len)
-    weak, dup = score_sampler(lambda rows, rng: sampler.sample(real.prev[rows], HORIZON, rng),
-                              real, a, b, index, threshold, top_events, n_rollouts, seed + 2)
+    fs = fold_setup(data, train_idx, val_idx, seed)
+    real = fs.real
+    floor = diagnostics(real.take(fs.b), real.take(fs.a), fs.index, fs.threshold, fs.top_events)
+    sampler = TransitionSampler().fit(fs.events[train_idx], data.log_gap[train_idx], data.lengths[train_idx])
+    weak, dup = fs.score(lambda rows, rng: sampler.sample(real.prev[rows], HORIZON, rng), n_rollouts, seed + 2)
     table = pd.DataFrame({"real B vs A": pd.Series(floor), "transition sampler": weak["mean"], "transition sampler std": weak["std"]})
     for block, value in dup.items():
         table.loc[("duplicate_rate", block), "transition sampler"] = value
     table.index.names = ["metric", "block"]
-    table.attrs.update(burst_threshold_log_gap=threshold, n_a=len(a), n_b=len(b), n_rollouts=n_rollouts)
+    table.attrs.update(burst_threshold_log_gap=fs.threshold, n_a=len(fs.a), n_b=len(fs.b), n_rollouts=n_rollouts)
     return table
 
 

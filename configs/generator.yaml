@@ -14,6 +14,12 @@ base:
   folds: [0]
   seeds: [0]
 
-# Run ids are assigned once the Transformer phase has taken its ids: the mixture generator on 5 folds
-# (seed 0, paired against E088) and its single-log-normal ablation (n_components: 1).
-runs: {}
+# Fold 0, seed 0 (owner's plan for 2026-11-02): variant B (the mixture) and variant A (one log-normal).
+# The event heads are compared with E088's fold-0, seed-0 score; rollouts: python -m src.generate.
+runs:
+  E120:
+    notes: "generator B: events + log gaps, 8-component log-normal mixture gap head (censored), fold 0, seed 0"
+  E121:
+    extends: E120
+    notes: "generator A: as E120 with a single log-normal gap head, fold 0, seed 0"
+    model_params: {n_components: 1}

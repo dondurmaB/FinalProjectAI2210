@@ -35,7 +35,7 @@ from torch.nn import functional as F
 from src.calibration import apply_temperature, fit_temperature, reliability_table
 from src.data import OUTPUT_ROOT, add_next_event_target, load_train
 from src.evaluation import paired_delta, score_cutoff_predictions
-from src.experiment_log import log_experiment, run_json_path
+from src.experiment_log import load_run, log_experiment, run_json_path
 from src.features import EVENTS
 from src.models.generator import GeneratorGRU
 from src.models.gru import GRUModel
@@ -368,7 +368,10 @@ def validation_text(folds) -> str:
             f"training-fold systems at prefix {MIN_PREFIX}-{MAX_PREFIX}; train on all positions")
 
 
-def run_experiment(exp_id, cfg, data, splits, examples, device, notes="", log=print) -> dict:
+def run_experiment(exp_id, cfg, data, splits, examples, device, notes="", log=print, verify=False) -> dict:
+    """Train and score one configuration on its folds and seeds; save its predictions and log it. With
+    verify=True the run is a rerun of a logged experiment: instead of logging, its per-seed, per-fold
+    scores must equal the logged ones exactly."""
     folds, seeds = list(cfg.get("folds", [0])), list(cfg.get("seeds", [0]))
     seq_fold = fold_of(splits).reindex(data.ids).to_numpy()
     window = int(cfg["window"])
@@ -418,6 +421,9 @@ def run_experiment(exp_id, cfg, data, splits, examples, device, notes="", log=pr
     inner = pd.concat(inner_preds, ignore_index=True)
     inner.astype({e: np.float32 for e in EVENTS}).to_parquet(PRED_DIR / f"{exp_id}_inner.parquet", index=False)
 
+    if verify:
+        return verify_rerun(exp_id, per_seed, log)
+
     mean = float(np.mean(list(per_fold.values())))
     std = float(np.std(list(per_fold.values()), ddof=1)) if len(folds) > 1 else ""
     calib = paired_delta(per_fold, cal_fold) if len(folds) > 1 else {"delta": cal_fold[folds[0]] - per_fold[folds[0]]}
@@ -437,6 +443,21 @@ def run_experiment(exp_id, cfg, data, splits, examples, device, notes="", log=pr
     log(f"{exp_id}: cutoffs {mean:.4f} (folds {folds}, seeds {seeds}) | temperature Δ {calib['delta']:+.4f} | "
         f"ECE {ece_raw:.4f} -> {ece_cal:.4f} | {(time.time() - start) / 60:.1f} min")
     return {"per_fold": per_fold, "mean": mean}
+
+
+def verify_rerun(exp_id, per_seed, log=print) -> dict:
+    """Compare a rerun's per-seed, per-fold cutoff scores (raw and temperature-scaled) with the logged run."""
+    logged = load_run(exp_id)["details"]["per_seed"]
+    rows = [{"seed": s, "fold": k, "score": key, "logged": logged[str(s)][key][str(k)], "rerun": v}
+            for s, d in per_seed.items() for key in ("cutoff_per_fold", "calibrated_per_fold") for k, v in d[key].items()]
+    check = pd.DataFrame(rows).assign(difference=lambda t: t["rerun"] - t["logged"])
+    log(check.to_string(float_format="{:.10f}".format))
+    identical = bool((check["difference"] == 0).all())
+    log(f"{exp_id} rerun: {'identical to' if identical else 'DIFFERENT from'} the logged scores "
+        f"(max |difference| {check['difference'].abs().max():.2e}); predictions saved, nothing logged")
+    if not identical:
+        raise SystemExit(f"{exp_id}: the rerun does not reproduce the logged scores")
+    return {"identical": identical}
 
 
 # --- smoke test ---------------------------------------------------------------------------------
@@ -472,6 +493,8 @@ def main():
     ap.add_argument("--trial", type=int, action="append", default=[], help="random-search trial number (repeatable)")
     ap.add_argument("--smoke", action="store_true")
     ap.add_argument("--skip-done", action="store_true", help="skip runs that already have a run JSON (e.g. after a timeout)")
+    ap.add_argument("--verify", action="store_true",
+                    help="rerun logged runs: save their predictions and require the logged scores, without logging")
     args = ap.parse_args()
 
     spec = load_spec(args.config)
@@ -497,7 +520,7 @@ def main():
         if args.skip_done and run_json_path(exp_id).exists():
             print(f"{exp_id}: already done, skipping")
             continue
-        run_experiment(exp_id, cfg, data, splits, examples, device, notes)
+        run_experiment(exp_id, cfg, data, splits, examples, device, notes, verify=args.verify)
 
 
 if __name__ == "__main__":
