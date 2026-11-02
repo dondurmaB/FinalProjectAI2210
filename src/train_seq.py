@@ -35,14 +35,16 @@ from src.data import OUTPUT_ROOT, add_next_event_target, load_train
 from src.evaluation import paired_delta, score_cutoff_predictions
 from src.experiment_log import log_experiment, run_json_path
 from src.features import EVENTS
+from src.models.generator import GeneratorGRU
 from src.models.gru import GRUModel
 from src.models.transformer import TransformerModel
 from src.models.lgbm import inner_split
 from src.seq_data import StepNormaliser, build_sequence_data
 from src.validation import MAX_PREFIX, MIN_PREFIX, N_CUTOFFS, SEED, cutoff_examples, fold_of, load_splits
 
-MODELS = {"gru": GRUModel, "transformer": TransformerModel}
+MODELS = {"gru": GRUModel, "transformer": TransformerModel, "generator": GeneratorGRU}
 PRED_DIR = OUTPUT_ROOT / "results" / "predictions"
+MODEL_DIR = OUTPUT_ROOT / "models"  # generator weights (+ normaliser), needed later for sampling; git-ignored
 INNER_FRAC = 0.1
 STEPS_PER_CHUNK = 2 ** 18  # inference batch size, in steps (sequences x time); small, as the GPU may be shared
 
@@ -198,6 +200,26 @@ def predict_log_proba(model, cat, num, seq_idx, pos, window: int, max_len: int) 
     return out
 
 
+@torch.no_grad()
+def predict_gap_log_prob(model, cat, num, next_event, next_gap, seq_idx, pos, max_len: int) -> np.ndarray:
+    """log p(gap before the true next event | history, that event) after step pos[i] of sequence seq_idx[i],
+    for models with a gap head (the generator; full history only)."""
+    model.eval()
+    device = next(model.parameters()).device
+    out = np.empty(len(seq_idx), dtype=np.float64)
+    uniq = np.unique(seq_idx)
+
+    def run(lo, hi):
+        seqs = uniq[lo:hi]
+        sel = np.nonzero(np.isin(seq_idx, seqs))[0]
+        s = torch.as_tensor(seqs)
+        lp = model.gap_log_prob(model(cat[s].to(device), num[s].to(device)), next_event[s].to(device), next_gap[s].to(device))
+        local = torch.as_tensor(np.searchsorted(seqs, seq_idx[sel]), device=device)
+        out[sel] = lp[local, torch.as_tensor(pos[sel], device=device)].double().cpu().numpy()
+    _in_chunks(len(uniq), max(1, STEPS_PER_CHUNK // max_len), run)
+    return out
+
+
 def positions(lengths, seq_idx, lo_prefix=1, hi_prefix=None):
     """All (sequence, step) pairs with a next event and prefix length (step + 1) in [lo_prefix, hi_prefix]."""
     seqs, pos = [], []
@@ -229,9 +251,15 @@ def train_fold(cfg, data, fold, seed, train_idx, val_idx, device, log=print, max
     num = torch.as_tensor(norm.transform(data))
     cat = torch.as_tensor(data.cat)
     target = torch.as_tensor(data.target)
+    next_gap = np.full_like(data.log_gap, np.nan)
+    next_gap[:, :-1] = data.log_gap[:, 1:]  # the gap before the next event: a target, never an input
+    next_gap = torch.as_tensor(next_gap)
 
     set_seed(SEED + 1000 * (fold + 1) + 100 * (seed + 1), deterministic=tr.get("deterministic", True))
     model = MODELS[cfg["model"]](n_num=num.shape[2], use_categoricals=inputs["categoricals"], **mp).to(device)
+    has_gap = hasattr(model, "gap_nll")  # the generator: early stopping on event NLL + gap NLL
+    if has_gap and window < T:
+        raise ValueError("the generator is trained on the full history only")
     opt = torch.optim.AdamW(model.parameters(), lr=tr["lr"], weight_decay=tr["weight_decay"])
     sched = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, factor=0.5, patience=tr["lr_patience"])
     gen = torch.Generator().manual_seed(SEED + seed)
@@ -254,33 +282,38 @@ def train_fold(cfg, data, fold, seed, train_idx, val_idx, device, log=print, max
         for b in range(0, len(order), batch):
             if window >= T:
                 s = torch.as_tensor(order[b:b + batch])
-                c, x, y = cat[s], num[s], target[s]
+                c, x, y, g = cat[s], num[s], target[s], next_gap[s]
             else:
                 u = torch.as_tensor(order[b:b + batch])
                 s, t = win_seq[u][:, None], win_start[u][:, None] + torch.arange(window)
                 tc = torch.clamp(t, max=T - 1)  # clamped steps are padding or the last row: target -1
-                c, x, y = cat[s, tc], num[s, tc], target[s, tc]
+                c, x, y, g = cat[s, tc], num[s, tc], target[s, tc], next_gap[s, tc]
                 y = torch.where(t >= win_from[u][:, None], y, torch.full_like(y, -1))
             y = y.to(device)
             if step < warmup:  # linear warmup of the learning rate over the first `warmup` batches
                 for g in opt.param_groups:
                     g["lr"] = tr["lr"] * (step + 1) / warmup
             step += 1
-            loss = model.loss(model(c.to(device), x.to(device)), {"event": y})
+            loss = model.loss(model(c.to(device), x.to(device)), {"event": y, "log_gap": g.to(device)})
             opt.zero_grad(set_to_none=True)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), tr["grad_clip"])
             opt.step()
             n = int((y >= 0).sum())
             total, count = total + loss.item() * n, count + n
-        val_loss = mean_nll(predict_log_proba(model, cat, num, va_seq, va_pos, window, T), va_y)
+        event_loss = mean_nll(predict_log_proba(model, cat, num, va_seq, va_pos, window, T), va_y)
+        gap_loss = (-predict_gap_log_prob(model, cat, num, target, next_gap, va_seq, va_pos, T).mean()) if has_gap else 0.0
+        val_loss = event_loss + gap_loss
         sched.step(val_loss)
         history.append({"epoch": epoch, "train_loss": total / count, "inner_val_loss": val_loss,
-                        "lr": opt.param_groups[0]["lr"], "seconds": round(time.time() - t0, 1)})
+                        "lr": opt.param_groups[0]["lr"], "seconds": round(time.time() - t0, 1)}
+                       | ({"inner_val_event_nll": event_loss, "inner_val_gap_nll": gap_loss} if has_gap else {}))
         log(f"  fold {fold} seed {seed} epoch {epoch:3d}  train {total / count:.4f}  inner-val {val_loss:.4f}  "
-            f"lr {opt.param_groups[0]['lr']:.1e}  {time.time() - t0:.0f}s")
+            + (f"(event {event_loss:.4f}, gap {gap_loss:.4f})  " if has_gap else "")
+            + f"lr {opt.param_groups[0]['lr']:.1e}  {time.time() - t0:.0f}s")
         if val_loss < best["loss"]:
-            best = {"loss": val_loss, "epoch": epoch, "state": {k: v.detach().clone() for k, v in model.state_dict().items()}}
+            best = {"loss": val_loss, "event": event_loss, "gap": gap_loss, "epoch": epoch,
+                    "state": {k: v.detach().clone() for k, v in model.state_dict().items()}}
         elif epoch - best["epoch"] >= tr["patience"]:
             break
     model.load_state_dict(best["state"])
@@ -290,7 +323,8 @@ def train_fold(cfg, data, fold, seed, train_idx, val_idx, device, log=print, max
     all_seq, all_pos = positions(data.lengths, val_idx)
     all_lp = predict_log_proba(model, cat, num, all_seq, all_pos, window, T)
     return {"model": model, "cat": cat, "num": num, "best_epoch": best["epoch"], "epochs": len(history),
-            "inner_val_logloss": best["loss"], "temperature": temperature, "history": history,
+            "inner_val_logloss": best["event"], "temperature": temperature, "history": history,
+            **({"inner_val_gap_nll": best["gap"], "norm": norm} if has_gap else {}),
             "all_positions_logloss": mean_nll(all_lp, data.target[all_seq, all_pos]),
             "n_inner_train": len(inner_tr), "n_inner_val": len(inner_va), "n_num_inputs": int(num.shape[2]),
             "n_params": sum(p.numel() for p in model.parameters()), "seconds": round(time.time() - start_time, 1)}
@@ -342,7 +376,11 @@ def run_experiment(exp_id, cfg, data, splits, examples, device, notes="", log=pr
             cal[EVENTS] = apply_temperature(pred[EVENTS].to_numpy(), res["temperature"])
             raw.append(pred), scaled.append(cal)
             preds.append(pred.assign(fold=k, seed=seed, temperature=res["temperature"]))
-            fold_records.append({"seed": seed, "fold": k, **{key: v for key, v in res.items() if key not in ("model", "cat", "num")}})
+            fold_records.append({"seed": seed, "fold": k, **{key: v for key, v in res.items() if key not in ("model", "cat", "num", "norm")}})
+            if "norm" in res:  # the generator: keep what sampling needs
+                MODEL_DIR.mkdir(parents=True, exist_ok=True)
+                torch.save({"state_dict": res["model"].state_dict(), "norm_stats": res["norm"].stats, "config": cfg},
+                           MODEL_DIR / f"{exp_id}_fold{k}_seed{seed}.pt")
             del res
             if device.type == "cuda":
                 torch.cuda.empty_cache()

@@ -28,3 +28,4 @@ outputs/
 .DS_Store
 .dist/
 .vscode/
+/models/

@@ -1,0 +1,19 @@
+# Generator (DECISIONS #35, PLAN.md §6), trained by src/train_seq.py: the final GRU's configuration (E082)
+# with E088's inputs (events + log gaps only) and a mixture gap head. Early stopping on inner-validation
+# event NLL + gap NLL. Its event head is scored at the frozen cutoffs and paired against E088.
+
+base:
+  model: generator
+  window: 256  # full history only
+  inputs: {categoricals: false, sensors: false, time: true, lgbm_features: false}
+  model_params: {event_dim: 64, d_input: 64, hidden: 128, layers: 2, dropout: 0.1,
+                 # 8 log-normals with spreads of at least 0.05 in log gap; recorded gaps are clipped to
+                 # [0.05, 7.5], so values on a bound are treated as censored
+                 n_components: 8, min_sigma: 0.05, gap_event_dim: 16, gap_hidden: 64, gap_bounds: [0.05, 7.5]}
+  train: {batch_size: 128, lr: 0.0016, weight_decay: 0.0, max_epochs: 60, patience: 6, lr_patience: 2, grad_clip: 1.0}
+  folds: [0]
+  seeds: [0]
+
+# Run ids are assigned once the Transformer phase has taken its ids: the mixture generator on 5 folds
+# (seed 0, paired against E088) and its single-log-normal ablation (n_components: 1).
+runs: {}
