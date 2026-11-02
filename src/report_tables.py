@@ -23,7 +23,7 @@ FINALS = {"LightGBM": ("E056", False), "GRU": ("E082", True), "Transformer": ("E
 # shared ablations: (GRU run, Transformer run); seed-matched against each final's seed-0 run
 ABLATIONS = {"− sensors": ("E084", "E114"), "− time gaps": ("E085", "E115"), "window 32": ("E086", "E116"),
              "window 128": ("E087", "E117"), "events + gaps only": ("E088", "E118"),
-             "+ LightGBM features (3 seeds, vs the 3-seed final)": ("E083", None),
+             "+ LightGBM features (3 seeds)": ("E083", None),
              "− position embeddings": (None, "E119")}
 LGBM_ADD = {"current row only (reference)": "E015", "+ position": "E016", "+ lags": "E017", "+ counts": "E018",
             "+ recency": "E019", "+ time": "E020", "+ sensors": "E021", "+ missing flags": "E022"}
@@ -124,6 +124,61 @@ def lgbm_ablations() -> pd.DataFrame:
     return out
 
 
+# Figure style: categorical slots in a fixed order (GRU blue, Transformer orange, LightGBM aqua), text
+# in neutral ink, recessive grid; static PNGs for the report.
+SERIES = {"GRU": "#2a78d6", "Transformer": "#eb6834", "LightGBM": "#1baf7a"}
+INK, MUTED, GRID = "#0b0b0b", "#52514e", "#e4e3df"
+
+
+def _axes(ax):
+    for side in ("top", "right", "left"):
+        ax.spines[side].set_visible(False)
+    ax.spines["bottom"].set_color(MUTED)
+    ax.tick_params(colors=MUTED, labelcolor=INK, length=0)
+    ax.grid(axis="x", color=GRID, linewidth=0.8)
+    ax.set_axisbelow(True)
+
+
+def model_figure(table: pd.DataFrame):
+    """CV log loss of each model, best at the top (the fold spread, ≤ 0.007, is in the table)."""
+    import matplotlib.pyplot as plt
+    t = table.sort_values("CV log loss", ascending=False).reset_index(drop=True)
+    fig, ax = plt.subplots(figsize=(7, 0.45 * len(t) + 1.2))
+    for i, r in t.iterrows():
+        color = SERIES.get(r["model"], MUTED)
+        ax.scatter([r["CV log loss"]], [i], s=60, color=color, edgecolors="white", linewidths=2, zorder=3)
+        ax.annotate(f"{r['CV log loss']:.4f}", (r["CV log loss"], i), xytext=(0, 8), textcoords="offset points",
+                    ha="center", fontsize=8, color=MUTED)
+    ax.set_yticks(range(len(t)), [f"{m} ({e})" for m, e in zip(t["model"], t["run"])])
+    ax.set_xlabel("cutoff log loss, mean over the 5 folds (lower is better)", color=MUTED)
+    _axes(ax)
+    fig.tight_layout()
+    fig.savefig(FIGURES / "report_3_model_comparison.png", dpi=200)
+    plt.close(fig)
+
+
+def ablation_figure(table: pd.DataFrame):
+    """Fold-paired Δ of each shared ablation vs its family's final (± std over folds), GRU and Transformer."""
+    import matplotlib.pyplot as plt
+    fams = [f for f in ("GRU", "Transformer") if f"{f} Δ" in table]
+    fig, ax = plt.subplots(figsize=(7, 0.5 * len(table) + 1.4))
+    offset = {"GRU": -0.15, "Transformer": 0.15} if len(fams) == 2 else {fams[0]: 0.0}
+    for f in fams:
+        rows = table[table[f"{f} Δ"].notna()]
+        y = rows.index.to_numpy() + offset[f]
+        ax.errorbar(rows[f"{f} Δ"], y, xerr=rows[f"{f} Δ std"], fmt="o", ms=6, color=SERIES[f], ecolor=SERIES[f],
+                    elinewidth=2, capsize=0, label=f, mec="white", mew=1.5)
+    ax.axvline(0, color=MUTED, linewidth=1)
+    ax.set_yticks(range(len(table)), table["ablation"])
+    ax.invert_yaxis()
+    ax.set_xlabel("Δ log loss vs the final model, fold-paired (± std over folds)\n> 0 = the ablation is worse", color=MUTED)
+    _axes(ax)
+    ax.legend(frameon=False, loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2, labelcolor=INK)
+    fig.tight_layout()
+    fig.savefig(FIGURES / "report_4_seq_ablations.png", dpi=200)
+    plt.close(fig)
+
+
 def main():
     TABLES.mkdir(parents=True, exist_ok=True)
     FIGURES.mkdir(parents=True, exist_ok=True)
@@ -135,6 +190,9 @@ def main():
     }
     for name, table in tables.items():
         table.to_csv(TABLES / f"{name}.csv", index=False)
+    model_figure(tables["report_3_model_comparison"])
+    if len(tables["report_4_seq_ablations"]):
+        ablation_figure(tables["report_4_seq_ablations"])
     # tables written by other stages, copied under the report's names when they exist
     for src, dst in (("ensemble.csv", "report_5_ensemble.csv"), ("ensemble_weights.csv", "report_5_ensemble_weights.csv"),
                      ("generation_diagnostics_fold0.csv", "report_6_generator_diagnostics.csv"),
