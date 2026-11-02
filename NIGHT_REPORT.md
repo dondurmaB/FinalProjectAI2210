@@ -6,6 +6,8 @@ Kept up to date during the night; the last section shows the state at the last u
 
 - Done: E056 refit, notebook 06 with the GRU-vs-LightGBM section, Transformer search, Transformer final E113
   (1.4957, worse than LightGBM and the GRU).
+- Done: E082 rerun (identical scores).
+- Done: ensembles (best: LightGBM + GRU [+ Transformer], log-probability averaging, −0.0075 vs GRU).
 - In progress: GPU chain 269614 (E082 rerun) → 269615 (ablations) → 269616 (generators).
 - Current best model by local CV: GRU E082, 1.4454 (temperature-scaled), 5 folds × 3 seeds.
 
@@ -51,7 +53,7 @@ E091's configuration, 5 folds × 3 seeds (fold 0 seed 0 reproduces E091 exactly)
 | Fold | 0 | 1 | 2 | 3 | 4 | CV |
 |---|---|---|---|---|---|---|
 | E113 uncalibrated (3-seed mean) | 1.4895 | 1.5130 | 1.4948 | 1.5001 | 1.5029 | 1.5001 ± 0.0089 |
-| E113 temperature-scaled | 1.4852 | 1.5088 | 1.4907 | 1.4942 | 1.4996 | **1.4957 ± 0.0089** |
+| E113 temperature-scaled | 1.4852 | 1.5088 | 1.4907 | 1.4942 | 1.4996 | **1.4957 ± 0.0090** |
 
 - **Temperature rule (≥ 4/5 folds):** scaling helps in 5/5 folds (−0.0044 on average), so the
   Transformer is reported temperature-scaled, like the GRU. T = 1.05–1.11 in every fold and seed
@@ -62,6 +64,40 @@ E091's configuration, 5 folds × 3 seeds (fold 0 seed 0 reproduces E091 exactly)
   GRU (seed means 1.5026 / 1.4976 / 1.5000). The GRU–Transformer gap is about 13× the Transformer's seed noise.
 - Best epochs 17–29; no sign of over-fitting (as in the search).
 - `run_all.sh` has the `transformer_final` stage; predictions (cutoff + inner validation) saved.
+
+### GPU 3. E082 rerun (done, job 269614, ~14 min)
+
+- Reproduces every logged per-seed, per-fold score of E082 exactly (raw and temperature-scaled; max
+  |difference| 0), on gpu-01 rather than the original gpu-03. Saved `E082.parquet` and
+  `E082_inner.parquet`; nothing re-logged.
+
+### CPU 2. Ensembles (done, job 269733, `src/ensemble.py`)
+
+Convex weights fitted per fold (and per seed of the sequence models) on that fold's inner-validation
+predictions only; scored at the frozen cutoffs; seed s of the GRU paired with seed s of the
+Transformer, LightGBM's single fit used with every seed, per-fold score = mean over seeds (the
+protocol of the headline numbers). GRU and Transformer enter temperature-scaled, LightGBM uncalibrated,
+as reported. The three single models reproduce their logged CV exactly (check in the job log).
+Reference = the best single model, GRU E082 (1.4454).
+
+| Members | Averaging | CV | Δ vs GRU | Δ std | Folds | Mean weights (LGBM / GRU / TF) |
+|---|---|---|---|---|---|---|
+| LightGBM + GRU | probability | 1.4392 | −0.0061 | 0.0009 | 5/5 | 0.24 / 0.76 / – |
+| LightGBM + GRU | log-probability | 1.4378 | −0.0075 | 0.0010 | 5/5 | 0.29 / 0.71 / – |
+| GRU + Transformer | probability | 1.4428 | −0.0025 | 0.0009 | 5/5 | – / 0.84 / 0.16 |
+| GRU + Transformer | log-probability | 1.4425 | −0.0029 | 0.0008 | 5/5 | – / 0.81 / 0.19 |
+| LightGBM + GRU + Transformer | probability | 1.4391 | −0.0063 | 0.0010 | 5/5 | 0.22 / 0.73 / 0.05 |
+| LightGBM + GRU + Transformer | log-probability | 1.4376 | −0.0077 | 0.0010 | 5/5 | 0.26 / 0.68 / 0.06 |
+| LightGBM + Transformer | log-probability | 1.4653 | +0.0200 | 0.0021 | 5/5 (worse) | 0.57 / – / 0.43 |
+
+- **Log-probability vs probability averaging:** log-probability is better in every combination:
+  −0.0014 (5/5) for LightGBM + GRU and for all three; −0.0004 (4/5) for GRU + Transformer.
+- **Adding the Transformer to LightGBM + GRU:** −0.0002 ± 0.0002, 3/5 folds, i.e. within noise; it gets
+  6% of the weight (0.01–0.09 across folds and seeds).
+- **Weights are stable:** across folds and seeds, LightGBM's weight in LightGBM + GRU (log) is
+  0.26–0.31.
+- Tables: `results/tables/ensemble.csv` (per-fold scores), `ensemble_weights.csv` (per fold and seed).
+- I have not picked a winner; see "Needs my decision".
 
 ### CPU 1. E056 refit and notebook 06 (done)
 
@@ -83,7 +119,8 @@ E091's configuration, 5 folds × 3 seeds (fold 0 seed 0 reproduces E091 exactly)
 | 269480 | Transformer search, 1st submission (failed on its first batch) | 1 GPU | < 1 min | ~0.0 GPU-h |
 | 269492 | Transformer search E089–E112 | 1 GPU, 8 CPUs | 88 min | 1.47 GPU-h |
 | 269613 | Transformer final E113 | 1 GPU, 8 CPUs | 77 min | 1.28 GPU-h |
-| 269614 | E082 rerun with verification | 1 GPU | queued | (est. 0.45 GPU-h) |
+| 269614 | E082 rerun with verification | 1 GPU, 8 CPUs | ~14 min | 0.24 GPU-h |
+| 269733 | Ensembles | 4 CPUs | ~4 min | 0.3 CPU-h |
 | 269615 | Transformer ablations E114–E119 | 1 GPU | queued | (est. 2.5 GPU-h) |
 | 269616 | Generators E120 (B), E121 (A), fold 0 | 1 GPU | queued | (est. 0.2 GPU-h) |
 | 269491 | E056 refit (cutoff + inner-validation predictions) | 16 CPUs | 68 min | 18.1 CPU-h |
@@ -97,7 +134,15 @@ E091's configuration, 5 folds × 3 seeds (fold 0 seed 0 reproduces E091 exactly)
 
 ## 5. Needs my decision
 
-(filled in as they come up)
+- **Ensemble choice.** Whether to report an ensemble as the final model, and which: LightGBM + GRU
+  (log-probability) gains −0.0075 over the GRU in 5/5 folds; adding the Transformer adds only −0.0002
+  (3/5). Not decided by me.
+- **Ensemble protocol detail.** The GRU's and Transformer's temperatures and the ensemble weights are
+  both fitted on the same inner-validation rows. That never touches the scored fold, but it is a
+  second use of the inner split; a stricter variant would fit the weights on uncalibrated predictions.
+  Tell me if you want that variant.
+- **Logging the ensembles as experiments.** The ensemble results live in `results/tables/` only and
+  have no E-ids in `experiment_log.csv`. Say if you want them logged (e.g. E122+).
 
 ## 6. Cluster queue
 
