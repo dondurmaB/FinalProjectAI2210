@@ -1,6 +1,10 @@
-"""Refit the final LightGBM (E056) and save its cutoff predictions, which the original run did not keep.
+"""Refit the final LightGBM (E056) and save its predictions, which the original run did not keep.
 
-    python -m src.refit_lgbm      # -> results/predictions/E056.parquet under the output root
+    python -m src.refit_lgbm      # -> results/predictions/E056.parquet and E056_inner.parquet under the output root
+
+E056.parquet: the frozen cutoffs of each scored fold. E056_inner.parquet: each fold's inner-validation
+rows (prefix 90-220 of the inner 10% of training-fold systems), on which ensemble weights can be fitted
+without touching fold k. Both are uncalibrated, as E056 is reported.
 
 Same features, frozen folds, inner split, seeds and hyperparameters as E056 (read from its run record).
 The refit's per-fold cutoff scores are printed next to the logged ones, so the saved predictions are
@@ -28,7 +32,9 @@ def main():
     params = {**{k: hp[k] for k in SEARCH_SPACE}, "learning_rate": hp["learning_rate"]}  # as in notebook 03b
     table = feature_table(load_train())
     cols = group_columns(table.columns, FEATURE_GROUPS)
-    res = run_cv(lgbm_fit_predict(cols, CATEGORICAL_FEATURES, params=params, early_stopping_rounds=hp["early_stopping_rounds"]),
+    inner = []
+    res = run_cv(lgbm_fit_predict(cols, CATEGORICAL_FEATURES, params=params, early_stopping_rounds=hp["early_stopping_rounds"],
+                                  inner_preds=inner),
                  table, load_splits(), all_positions=False)
     logged = {int(k): v for k, v in run["details"]["cutoff_per_fold"].items()}
     check = pd.DataFrame({"logged": logged, "refit": res["cutoff"]["per_fold"]})
@@ -37,7 +43,10 @@ def main():
     out = OUTPUT_ROOT / "results" / "predictions" / f"{EXP_ID}.parquet"
     out.parent.mkdir(parents=True, exist_ok=True)
     res["pred"].to_parquet(out, index=False)
-    print(f"{EXP_ID} refit: cutoffs {res['cutoff']['mean']:.4f} | {res['seconds'] / 60:.0f} min -> {out}")
+    inner = pd.concat(inner, ignore_index=True)
+    inner.to_parquet(out.with_name(f"{EXP_ID}_inner.parquet"), index=False)
+    print(f"{EXP_ID} refit: cutoffs {res['cutoff']['mean']:.4f}, {len(inner):,} inner-validation rows | "
+          f"{res['seconds'] / 60:.0f} min -> {out.parent}")
 
 
 if __name__ == "__main__":

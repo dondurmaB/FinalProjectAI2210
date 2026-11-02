@@ -12,7 +12,9 @@ continuations are compared with the real continuations of held-out systems, per 
 4. memorisation: the share of 5- and 10-grams found verbatim in a training system, and the longest
    exact match between a continuation and any training system;
 5. timing: Wasserstein-1 distance between log gaps (overall and per common event type) and between
-   burst lengths (runs of gaps shorter than the training fold's 20th-percentile gap).
+   burst lengths (runs of gaps shorter than the training fold's 20th-percentile gap). The recorded gaps
+   are clipped to [0.05, 7.5], so generated gaps are clipped to the same range before any comparison
+   (a no-op for the generator with censored gaps, whose samples are already clamped).
 
 Two references give each number its scale: real vs real (halves A and B of the held-out systems: the
 noise floor of a perfect generator) and a first-order transition-table sampler (a weak generator).
@@ -42,6 +44,7 @@ VERBATIM_N = (5, 10)
 BURST_QUANTILE = 0.2
 N_TOP_EVENTS = 5  # per-event-type gap distances for the most common types
 HASH_BASE = np.uint64(0x9E3779B97F4A7C15)  # odd; n-gram hashes are polynomials in it modulo 2**64
+GAP_BOUNDS = (0.05, 7.5)  # every recorded gap lies in this range (DECISIONS #41)
 
 
 @dataclass
@@ -53,6 +56,10 @@ class Continuations:
 
     def take(self, rows) -> "Continuations":
         return Continuations(self.prev[rows], self.events[rows], self.log_gaps[rows], self.prefix[rows])
+
+    def clipped(self) -> "Continuations":
+        """The same continuations with log gaps on the recorded scale, log 0.05..log 7.5."""
+        return Continuations(self.prev, self.events, np.clip(self.log_gaps, *np.log(GAP_BOUNDS)), self.prefix)
 
 
 # --- Prefixes, real continuations, splits ---
@@ -204,8 +211,9 @@ def burst_lengths(log_gaps: np.ndarray, threshold: float) -> np.ndarray:
 def diagnostics(gen: Continuations, ref: Continuations, index: NgramIndex, burst_threshold: float,
                 top_events) -> dict:
     """Every diagnostic of `gen`, as {(metric, block): value}. Distances are against `ref` (real
-    continuations); distinct-n, verbatim shares, longest match and burst means describe `gen` alone."""
-    out = {}
+    continuations); distinct-n, verbatim shares, longest match and burst means describe `gen` alone.
+    Gaps are compared on the recorded, clipped scale."""
+    gen, ref, out = gen.clipped(), ref.clipped(), {}
     for block, (lo, hi) in BLOCKS.items():
         counts = {n: (ngram_counts(gen, n, lo, hi), ngram_counts(ref, n, lo, hi)) for n in (1, 2, 3)}
         out["js_marginal", block] = js_divergence(*counts[1])

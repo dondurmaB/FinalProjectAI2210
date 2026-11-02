@@ -11,6 +11,8 @@ Protocol (DECISIONS.md #24-#27):
   grouped split as LightGBM. Normalisation is fitted on inner-train, early stopping and the
   temperature on inner-validation (positions with prefix 90-220). Fold k's validation systems are
   only scored, at the frozen cutoffs, through src.evaluation.score_cutoff_predictions.
+* Every run saves its predictions under results/predictions: <id>.parquet at the frozen cutoffs and
+  <id>_inner.parquet at the inner-validation positions (the rows LightGBM's inner split predicts too).
 * Fixed seeds and deterministic kernels, so a run can be repeated exactly on the same hardware.
 """
 import os
@@ -320,14 +322,23 @@ def train_fold(cfg, data, fold, seed, train_idx, val_idx, device, log=print, max
 
     inner_lp = predict_log_proba(model, cat, num, va_seq, va_pos, window, T)
     temperature = fit_temperature(np.exp(inner_lp), va_y)
+    inner_pred = proba_frame(data.ids[va_seq], va_pos + 1, inner_lp)
     all_seq, all_pos = positions(data.lengths, val_idx)
     all_lp = predict_log_proba(model, cat, num, all_seq, all_pos, window, T)
     return {"model": model, "cat": cat, "num": num, "best_epoch": best["epoch"], "epochs": len(history),
-            "inner_val_logloss": best["event"], "temperature": temperature, "history": history,
+            "inner_val_logloss": best["event"], "temperature": temperature, "history": history, "inner_pred": inner_pred,
             **({"inner_val_gap_nll": best["gap"], "norm": norm} if has_gap else {}),
             "all_positions_logloss": mean_nll(all_lp, data.target[all_seq, all_pos]),
             "n_inner_train": len(inner_tr), "n_inner_val": len(inner_va), "n_num_inputs": int(num.shape[2]),
             "n_params": sum(p.numel() for p in model.parameters()), "seconds": round(time.time() - start_time, 1)}
+
+
+def proba_frame(sequence_id, prefix_len, log_proba) -> pd.DataFrame:
+    """One row per prediction: sequence_id, prefix_len and one (renormalised) probability per event."""
+    proba = np.exp(log_proba)
+    proba /= proba.sum(axis=1, keepdims=True)
+    return pd.concat([pd.DataFrame({"sequence_id": sequence_id, "prefix_len": prefix_len}),
+                      pd.DataFrame(proba, columns=EVENTS)], axis=1)
 
 
 def predict_cutoffs(fold_result, data, examples_k, window) -> pd.DataFrame:
@@ -337,10 +348,7 @@ def predict_cutoffs(fold_result, data, examples_k, window) -> pd.DataFrame:
     expected = examples_k["target"].map({e: i for i, e in enumerate(EVENTS)}).to_numpy()
     assert (data.target[seq_idx, pos] == expected).all(), "sequence arrays and cutoff examples disagree"
     lp = predict_log_proba(fold_result["model"], fold_result["cat"], fold_result["num"], seq_idx, pos, window, data.max_len)
-    proba = np.exp(lp)
-    proba /= proba.sum(axis=1, keepdims=True)
-    return pd.concat([examples_k[["sequence_id", "prefix_len"]].reset_index(drop=True),
-                      pd.DataFrame(proba, columns=EVENTS)], axis=1)
+    return proba_frame(examples_k["sequence_id"].to_numpy(), examples_k["prefix_len"].to_numpy(), lp)
 
 
 # --- one experiment -----------------------------------------------------------------------------
@@ -364,7 +372,7 @@ def run_experiment(exp_id, cfg, data, splits, examples, device, notes="", log=pr
     folds, seeds = list(cfg.get("folds", [0])), list(cfg.get("seeds", [0]))
     seq_fold = fold_of(splits).reindex(data.ids).to_numpy()
     window = int(cfg["window"])
-    per_seed, fold_records, preds = {}, [], []
+    per_seed, fold_records, preds, inner_preds = {}, [], [], []
     start = time.time()
     for seed in seeds:
         raw, scaled = [], []
@@ -376,7 +384,9 @@ def run_experiment(exp_id, cfg, data, splits, examples, device, notes="", log=pr
             cal[EVENTS] = apply_temperature(pred[EVENTS].to_numpy(), res["temperature"])
             raw.append(pred), scaled.append(cal)
             preds.append(pred.assign(fold=k, seed=seed, temperature=res["temperature"]))
-            fold_records.append({"seed": seed, "fold": k, **{key: v for key, v in res.items() if key not in ("model", "cat", "num", "norm")}})
+            inner_preds.append(res["inner_pred"].assign(fold=k, seed=seed, temperature=res["temperature"]))
+            fold_records.append({"seed": seed, "fold": k, **{key: v for key, v in res.items()
+                                                             if key not in ("model", "cat", "num", "norm", "inner_pred")}})
             if "norm" in res:  # the generator: keep what sampling needs
                 MODEL_DIR.mkdir(parents=True, exist_ok=True)
                 torch.save({"state_dict": res["model"].state_dict(), "norm_stats": res["norm"].stats, "config": cfg},
@@ -404,6 +414,9 @@ def run_experiment(exp_id, cfg, data, splits, examples, device, notes="", log=pr
     _, ece_cal = reliability_table(proba_cal, y)
     PRED_DIR.mkdir(parents=True, exist_ok=True)
     pooled.to_parquet(PRED_DIR / f"{exp_id}.parquet", index=False)
+    # inner-validation predictions (uncalibrated, with each fold's temperature), e.g. for ensemble weights
+    inner = pd.concat(inner_preds, ignore_index=True)
+    inner.astype({e: np.float32 for e in EVENTS}).to_parquet(PRED_DIR / f"{exp_id}_inner.parquet", index=False)
 
     mean = float(np.mean(list(per_fold.values())))
     std = float(np.std(list(per_fold.values()), ddof=1)) if len(folds) > 1 else ""

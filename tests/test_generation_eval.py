@@ -1,7 +1,7 @@
 """Generation diagnostics (src.generation_eval) on tiny sequences whose answers are known."""
 import numpy as np
 
-from src.generation_eval import (BLOCKS, Continuations, NgramIndex, TransitionSampler, burst_lengths, diagnostics,
+from src.generation_eval import (BLOCKS, GAP_BOUNDS, Continuations, NgramIndex, TransitionSampler, burst_lengths, diagnostics,
                                  distinct_n, duplicate_rate, evaluation_prefixes, js_divergence, longest_match,
                                  ngram_codes, ngram_counts, real_continuations, transition_l1, verbatim_share)
 
@@ -19,6 +19,18 @@ def test_identical_sets_have_zero_distance():
     for (metric, _), value in out.items():
         if metric.startswith(("js_", "transition_l1", "w1_")):
             assert abs(value) < 1e-12, metric
+
+
+def test_gaps_are_compared_on_the_clipped_scale():
+    """Generated gaps outside the recorded range score as if they had been clipped to it."""
+    ref = random_continuations(seed=1)
+    gen = random_continuations(seed=2)
+    gen.log_gaps = gen.log_gaps * 3  # many beyond log 0.05 = -3.0 and log 7.5 = 2.0
+    clipped = Continuations(gen.prev, gen.events, np.clip(gen.log_gaps, *np.log(GAP_BOUNDS)), gen.prefix)
+    index = NgramIndex(ref.events, np.full(len(ref.events), 30))
+    a, b = (diagnostics(g, ref, index, burst_threshold=-0.5, top_events=[0, 1]) for g in (gen, clipped))
+    assert ((gen.log_gaps < np.log(GAP_BOUNDS[0])) | (gen.log_gaps > np.log(GAP_BOUNDS[1]))).any()
+    assert all(a[key] == b[key] or (np.isnan(a[key]) and np.isnan(b[key])) for key in a)
 
 
 def test_js_divergence_bounds():
