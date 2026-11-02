@@ -8,7 +8,8 @@ Kept up to date during the night; the last section shows the state at the last u
   (1.4957, worse than LightGBM and the GRU).
 - Done: E082 rerun (identical scores).
 - Done: ensembles (best: LightGBM + GRU [+ Transformer], log-probability averaging, −0.0075 vs GRU).
-- In progress: GPU chain 269614 (E082 rerun) → 269615 (ablations) → 269616 (generators).
+- Done: Transformer ablations (window 32 helps the Transformer by −0.044), generator training.
+- In progress: generator rollouts + diagnostics (269824). Finished earlier in the chain: 269614 (E082 rerun) → 269615 (ablations) → 269616 (generators).
 - Current best model by local CV: GRU E082, 1.4454 (temperature-scaled), 5 folds × 3 seeds.
 
 ## 2. Results
@@ -99,6 +100,46 @@ Reference = the best single model, GRU E082 (1.4454).
 - Tables: `results/tables/ensemble.csv` (per-fold scores), `ensemble_weights.csv` (per fold and seed).
 - I have not picked a winner; see "Needs my decision".
 
+### GPU 4. Transformer ablations E114–E119 (done, job 269615, ~2.5 h)
+
+Seed-matched: seed 0, 5 folds, fold-paired against E113's seed-0 run (CV 1.5026 uncalibrated). The
+noise yardstick is the per-fold std over E113's 3 seeds (0.0039 on average). Δ > 0 = the ablation is
+worse. Uncalibrated scores, as for the GRU ablations; temperature-scaled Δ in the last column.
+
+| Ablation | Run | CV | Δ vs E113 seed 0 | Δ std | Folds agreeing | Folds with \|Δ\| > seed std | Δ (both scaled) |
+|---|---|---|---|---|---|---|---|
+| − sensors | E114 | 1.5059 | +0.0033 | 0.0063 | 4/5 | 2/5 | +0.0040 (3/5) |
+| − time gaps | E115 | 1.5091 | +0.0065 | 0.0061 | 5/5 | 2/5 | +0.0070 (4/5) |
+| window 32 | E116 | **1.4582** | **−0.0444** | 0.0034 | 5/5 | 5/5 | −0.0419 (5/5) |
+| window 128 | E117 | 1.4890 | −0.0136 | 0.0071 | 5/5 | 5/5 | −0.0134 (5/5) |
+| events + gaps only | E118 | 1.5060 | +0.0034 | 0.0069 | 3/5 | 2/5 | +0.0050 (4/5) |
+| − position embeddings | E119 | 1.4902 | −0.0124 | 0.0061 | 5/5 | 4/5 | −0.0101 (5/5) |
+
+Side by side with the GRU (Δ vs its own final's seed-0 run, uncalibrated):
+
+| Ablation | GRU Δ (folds, > seed noise) | Transformer Δ (folds, > seed noise) |
+|---|---|---|
+| − sensors | +0.0128 (5/5, 5/5) | +0.0033 (4/5, 2/5) |
+| − time gaps | +0.0143 (5/5, 5/5) | +0.0065 (5/5, 2/5) |
+| window 32 | +0.0139 (5/5, 5/5) | **−0.0444 (5/5, 5/5)** |
+| window 128 | +0.0005 (3/5, 2/5) | **−0.0136 (5/5, 5/5)** |
+| events + gaps only | +0.0129 (5/5, 5/5) | +0.0034 (3/5, 2/5) |
+| − position embeddings | – | **−0.0124 (5/5, 4/5)** |
+| + LightGBM features | +0.0009 (2/5, 3/5; 3 seeds) | not run (#39) |
+
+- **The Transformer gets better the less history it sees.** Window 32 is better than window 128,
+  which is better than the full history, every fold, far beyond seed noise. The GRU is the reverse:
+  window 32 costs it +0.014. Removing the learned position embeddings also helps (−0.012, 5/5).
+  Together this suggests that the full-history Transformer handles long, absolutely-positioned
+  inputs badly; it does not use the extra history the way the GRU does.
+- **Window 32 Transformer (E116), uncalibrated 1.4582:** better than LightGBM (1.4807) and within
+  ~0.013 of the GRU (1.4454 scaled / 1.4456 raw). But this is an ablation, chosen after seeing the
+  scored folds, so it cannot replace E113 under our protocol (see "Needs my decision").
+- **Inputs matter less to the Transformer than to the GRU:** removing sensors, time gaps, or both
+  categoricals and sensors changes it by +0.003 to +0.007, mostly within seed noise (2/5 folds above
+  it); the same removals cost the GRU +0.013 to +0.014 in 5/5 folds.
+- All ablations remain overconfident (temperature helps by 0.003–0.005 in each).
+
 ### CPU 1. E056 refit and notebook 06 (done)
 
 - The refit (job 269491) reproduces E056's logged fold scores (differences below 1e-14) and saved
@@ -121,8 +162,9 @@ Reference = the best single model, GRU E082 (1.4454).
 | 269613 | Transformer final E113 | 1 GPU, 8 CPUs | 77 min | 1.28 GPU-h |
 | 269614 | E082 rerun with verification | 1 GPU, 8 CPUs | ~14 min | 0.24 GPU-h |
 | 269733 | Ensembles | 4 CPUs | ~4 min | 0.3 CPU-h |
-| 269615 | Transformer ablations E114–E119 | 1 GPU | queued | (est. 2.5 GPU-h) |
-| 269616 | Generators E120 (B), E121 (A), fold 0 | 1 GPU | queued | (est. 0.2 GPU-h) |
+| 269615 | Transformer ablations E114–E119 | 1 GPU, 8 CPUs | ~2.5 h | 2.50 GPU-h |
+| 269616 | Generators E120 (B), E121 (A), fold 0 | 1 GPU, 8 CPUs | ~3 min | 0.05 GPU-h |
+| 269824 | Generator rollouts + diagnostics | 4 CPUs | running | |
 | 269491 | E056 refit (cutoff + inner-validation predictions) | 16 CPUs | 68 min | 18.1 CPU-h |
 | 269591, 269600 | notebook 06 (twice: wording, then section 5 text) | 4 CPUs | 1 min each | 0.1 CPU-h |
 
@@ -143,6 +185,12 @@ Reference = the best single model, GRU E082 (1.4454).
   Tell me if you want that variant.
 - **Logging the ensembles as experiments.** The ensemble results live in `results/tables/` only and
   have no E-ids in `experiment_log.csv`. Say if you want them logged (e.g. E122+).
+- **The Transformer's window.** The window-32 ablation (E116, 1.4582) beats the final E113 (1.5001)
+  by 0.044 in 5/5 folds, and it beats LightGBM. Under our protocol the final stays E113 (selected by
+  the inner-validation search, which only searched full-history models). Options: (a) keep E113 and
+  report the window result as an ablation finding; (b) treat the window as a hyperparameter and run a
+  new, pre-registered search over it on the inner split (costs GPU time; it is tuning beyond
+  tonight's list, so I did not do it).
 
 ## 6. Cluster queue
 
