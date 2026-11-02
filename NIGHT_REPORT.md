@@ -4,11 +4,44 @@ Kept up to date during the night; the last section shows the state at the last u
 
 ## 1. Summary
 
-- Done: E056 refit, notebook 06 with the GRU-vs-LightGBM section.
-- In progress: Transformer search (job 269492).
+- Done: E056 refit, notebook 06 with the GRU-vs-LightGBM section, Transformer search.
+- In progress: GPU chain 269613 (E113) → 269614 (E082 rerun) → 269615 (ablations) → 269616 (generators).
 - Current best model by local CV: GRU E082, 1.4454 (temperature-scaled), 5 folds × 3 seeds.
 
 ## 2. Results
+
+### GPU 1. Transformer search E089–E112 (done, job 269492, 87 min)
+
+Fold 0, seed 0, same protocol as the GRU search; ranked by the inner-validation score.
+
+| Rank | Run | d_model × layers, heads, ff, dropout | lr, wd, batch | Params | Inner-val | Fold-0 cutoff | with T |
+|---|---|---|---|---|---|---|---|
+| 1 | E091 (trial 2) | 192 × 6, 4, 4, 0.3 | 7.9e-4, 0, 32 | 2.74 M | 1.4836 | 1.4919 | 1.4839 |
+| 2 | E096 | 128 × 3, 4, 2, 0.1 | 1.9e-3, 0.01, 64 | 0.44 M | 1.4849 | 1.4925 | 1.4910 |
+| 3 | E105 | 64 × 6, 2, 2, 0.0 | 8e-4, 0.01, 32 | 0.22 M | 1.4933 | 1.5003 | 1.4994 |
+| 4 | E090 | 256 × 6, 2, 2, 0.2 | 5e-4, 0, 128 | 3.26 M | 1.4938 | 1.5082 | 1.5017 |
+| 5 | E097 | 128 × 6, 8, 4, 0.3 | 8e-4, 0, 128 | 1.23 M | 1.4968 | 1.5029 | 1.5002 |
+
+- **Fold-0 cutoff scores for comparison:** GRU E066 (the GRU search winner) 1.4378, and E082 seed 0
+  is identical; LightGBM E056 1.4765. The best Transformer is **+0.054 behind the GRU and +0.015
+  behind LightGBM** on fold 0. Across all 24 trials the scores span 1.492–1.595, against 1.436–1.455
+  for the GRU search: every Transformer trial is worse than every GRU trial.
+- **Ranking:** the inner-validation and fold-0 cutoff rankings agree (Spearman 0.98).
+- **Patterns:**
+  - Deeper is better: 4 of the top 5 have 6 layers.
+  - With batch 32 or 64, a learning rate around 5e-4 to 2e-3 works; the lowest learning rates
+    (1e-4, E095, E103, E104, E107) are the bottom 4–5.
+  - Size alone does not help: the 2nd-best has 0.44 M parameters, the 4th 3.3 M.
+- **No overfitting:** at the best epoch, the training loss (with dropout on) is above or close to
+  the inner-validation loss in every top trial. Best epochs come late (26–43 of 60), mostly after the
+  learning rate has been halved several times, and the inner-validation loss creeps down until the
+  rate is near zero. It looks like slow optimisation / under-fitting, not over-fitting. I did not tune
+  further (not in tonight's scope).
+- **Calibration of E091:** overconfident. Temperature T = 1.11, ECE 0.042 → 0.011, and scaling lowers
+  the fold-0 cutoff loss by 0.008 (the GRU's scaling gained 0.0002). The pre-registered rule
+  (scaling only if it helps in ≥ 4/5 folds) is applied to E113.
+- **Final config, by the pre-approved rule:** E113 = E091's configuration, 5 folds × 3 seeds;
+  ablations E114–E119 as in decision #39.
 
 ### CPU 1. E056 refit and notebook 06 (done)
 
@@ -28,7 +61,11 @@ Kept up to date during the night; the last section shows the state at the last u
 | Job | What | Resources | Wall time | Use |
 |---|---|---|---|---|
 | 269480 | Transformer search, 1st submission (failed on its first batch) | 1 GPU | < 1 min | ~0.0 GPU-h |
-| 269492 | Transformer search E089–E112 | 1 GPU, 8 CPUs | running | |
+| 269492 | Transformer search E089–E112 | 1 GPU, 8 CPUs | 88 min | 1.47 GPU-h |
+| 269613 | Transformer final E113 | 1 GPU | queued | (est. 1.1 GPU-h) |
+| 269614 | E082 rerun with verification | 1 GPU | queued | (est. 0.45 GPU-h) |
+| 269615 | Transformer ablations E114–E119 | 1 GPU | queued | (est. 2.5 GPU-h) |
+| 269616 | Generators E120 (B), E121 (A), fold 0 | 1 GPU | queued | (est. 0.2 GPU-h) |
 | 269491 | E056 refit (cutoff + inner-validation predictions) | 16 CPUs | 68 min | 18.1 CPU-h |
 | 269591, 269600 | notebook 06 (twice: wording, then section 5 text) | 4 CPUs | 1 min each | 0.1 CPU-h |
 
