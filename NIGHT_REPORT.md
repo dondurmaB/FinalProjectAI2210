@@ -9,7 +9,8 @@ Kept up to date during the night; the last section shows the state at the last u
 - Done: E082 rerun (identical scores).
 - Done: ensembles (best: LightGBM + GRU [+ Transformer], log-probability averaging, −0.0075 vs GRU).
 - Done: Transformer ablations (window 32 helps the Transformer by −0.044), generator training.
-- In progress: generator rollouts + diagnostics (269824). Finished earlier in the chain: 269614 (E082 rerun) → 269615 (ablations) → 269616 (generators).
+- Done: generator rollouts + diagnostics (B at T = 1 is at the real-vs-real floor on every diagnostic).
+- Remaining: results tables (CPU 3). GPU chain finished: 269614 (E082 rerun) → 269615 (ablations) → 269616 (generators).
 - Current best model by local CV: GRU E082, 1.4454 (temperature-scaled), 5 folds × 3 seeds.
 
 ## 2. Results
@@ -140,6 +141,54 @@ Side by side with the GRU (Δ vs its own final's seed-0 run, uncalibrated):
   it); the same removals cost the GRU +0.013 to +0.014 in 5/5 folds.
 - All ablations remain overconfident (temperature helps by 0.003–0.005 in each).
 
+### GPU 5–6. Generators and their diagnostics (done; training job 269616, rollouts job 269824)
+
+**Training (fold 0, seed 0, events + log gaps only, early stopping on event NLL + gap NLL):**
+
+| Run | Gap head | Fold-0 cutoff log loss (event head) | Δ vs E088 (same inputs, no gap head) | Inner-val gap NLL | Best epoch |
+|---|---|---|---|---|---|
+| E088 | none | 1.4549 | – | – | – |
+| E120 (B) | 8 log-normals, censored | 1.4510 | −0.0039 | **1.127** | 49 |
+| E121 (A) | 1 log-normal, censored | 1.4530 | −0.0019 | 1.158 | 45 |
+
+- Modelling the gap does not cost event prediction; both are slightly better than E088 on fold 0
+  (one fold, one seed: no fold agreement can be given, and the GRU's seed noise per fold is ~0.002).
+- The mixture fits the gaps better than a single log-normal (gap NLL −0.031 nats per event).
+
+**Rollouts:** fold 0's 1,300 validation prefixes, 10 rollouts × 30 events each, ancestral sampling.
+Scored exactly like the references: each rollout of the half-B prefixes against half A's real
+continuations, mean (± std) over the 10 rollouts. Gaps compared on the clipped scale. Steps 1–30
+(per-block numbers in `results/tables/generation_diagnostics_fold0.csv`):
+
+| Diagnostic (1–30) | Real B vs A (floor) | Transition sampler | **B, T = 1** | A, T = 1 | B, T = 0.8 | B, T = 1.2 |
+|---|---|---|---|---|---|---|
+| JS marginal | 0.0020 | 0.0019 | 0.0014 | 0.0008 | 0.0060 | 0.0033 |
+| JS bigram | 0.0062 | 0.0064 | 0.0058 | 0.0049 | 0.0161 | 0.0132 |
+| JS trigram | 0.0531 | 0.0889 | **0.0530** ± 0.0017 | 0.0518 | 0.0642 | 0.0679 |
+| transition L1 | 0.092 | 0.102 | 0.093 | 0.087 | 0.167 | 0.186 |
+| distinct-4 | 0.287 | 0.315 | 0.279 ± 0.003 | 0.278 | 0.204 | 0.351 |
+| verbatim 10-gram share | 0.319 | 0.142 | **0.311** ± 0.007 | 0.312 | 0.446 | 0.199 |
+| longest match (mean) | 12.98 | 10.56 | 12.95 | 12.95 | 14.70 | 11.35 |
+| W1 log gap | 0.0146 | 0.0246 | **0.0079** ± 0.0018 | 0.0680 | 0.0174 | 0.0128 |
+| W1 burst length | 0.0117 | 0.0520 | **0.0130** ± 0.0064 | 0.0318 | 0.0184 | 0.0160 |
+| duplicate rate, steps 1–10 | – | 0.006 | 0.033 | 0.036 | 0.090 | 0.009 |
+
+- **B at T = 1 sits at the real-vs-real floor on every event diagnostic**, including the trigram JS
+  and distinct-4 that separate the transition sampler from real data (sampler 0.089 / 0.315).
+- **No memorisation beyond real data:** its 10-gram overlap with training (0.311) and longest match
+  (12.95) equal the real level (0.319, 12.98).
+- **Timing: the mixture matters.** B's log-gap and burst distances are at the floor; A's single
+  log-normal is 4.7× the floor on log gaps (0.068) and 2.7× on bursts, and worse for every common
+  event type (per-event W1 0.065–0.081 vs B's 0.014–0.053). A and B are equal on event diagnostics,
+  as expected (same event head).
+- **Temperature sweep (B):** T = 0.8 loses diversity (distinct-4 0.20) and copies more (10-gram 0.45,
+  above the real 0.32); T = 1.2 is more diverse (0.35) and copies less (0.20), but its transitions
+  drift (L1 0.19). T = 1 is the closest to real data on every diagnostic.
+- **One caveat:** rollouts of the same prefix repeat each other's first 10 events 3.3% of the time
+  (sampler 0.6%). There is no real reference for this one.
+- PLAN §6 listed the sweep as T = 0.7/1.3; I used your 0.8/1.2.
+- Five random (not selected) examples: `results/tables/generation_examples_fold0.md`.
+
 ### CPU 1. E056 refit and notebook 06 (done)
 
 - The refit (job 269491) reproduces E056's logged fold scores (differences below 1e-14) and saved
@@ -164,7 +213,7 @@ Side by side with the GRU (Δ vs its own final's seed-0 run, uncalibrated):
 | 269733 | Ensembles | 4 CPUs | ~4 min | 0.3 CPU-h |
 | 269615 | Transformer ablations E114–E119 | 1 GPU, 8 CPUs | ~2.5 h | 2.50 GPU-h |
 | 269616 | Generators E120 (B), E121 (A), fold 0 | 1 GPU, 8 CPUs | ~3 min | 0.05 GPU-h |
-| 269824 | Generator rollouts + diagnostics | 4 CPUs | running | |
+| 269824 | Generator rollouts + diagnostics | 4 CPUs | ~4 min | 0.3 CPU-h |
 | 269491 | E056 refit (cutoff + inner-validation predictions) | 16 CPUs | 68 min | 18.1 CPU-h |
 | 269591, 269600 | notebook 06 (twice: wording, then section 5 text) | 4 CPUs | 1 min each | 0.1 CPU-h |
 
