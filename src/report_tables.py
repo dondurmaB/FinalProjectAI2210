@@ -1,0 +1,153 @@
+"""Collect the reported results into one table (and figure) per report section, from the run records.
+
+    python -m src.report_tables      # -> results/tables/report_*.csv, results/figures/report_*.png
+
+Reads experiments/runs/*.json and tables written by other stages; trains nothing. Every number is a
+cutoff log loss on the frozen folds (5 folds unless the table says otherwise); Δ are fold-paired
+(src.evaluation.paired_delta), negative = better. Sections without results yet are skipped.
+"""
+import shutil
+
+import numpy as np
+import pandas as pd
+
+from src.data import OUTPUT_ROOT, REPO_ROOT
+from src.evaluation import paired_delta
+from src.experiment_log import load_run, run_json_path
+
+TABLES = OUTPUT_ROOT / "results" / "tables"
+FIGURES = OUTPUT_ROOT / "results" / "figures"
+
+BASELINES = {"uniform": "E004", "transition table": "E005", "template logistic regression": "E006"}
+FINALS = {"LightGBM": ("E056", False), "GRU": ("E082", True), "Transformer": ("E113", None)}
+# shared ablations: (GRU run, Transformer run); seed-matched against each final's seed-0 run
+ABLATIONS = {"− sensors": ("E084", "E114"), "− time gaps": ("E085", "E115"), "window 32": ("E086", "E116"),
+             "window 128": ("E087", "E117"), "events + gaps only": ("E088", "E118"),
+             "+ LightGBM features (3 seeds, vs the 3-seed final)": ("E083", None),
+             "− position embeddings": (None, "E119")}
+LGBM_ADD = {"current row only (reference)": "E015", "+ position": "E016", "+ lags": "E017", "+ counts": "E018",
+            "+ recency": "E019", "+ time": "E020", "+ sensors": "E021", "+ missing flags": "E022"}
+LGBM_REMOVE = {"all features (reference)": "E013", "− current": "E023", "− position": "E024", "− lags": "E025",
+               "− counts": "E026", "− recency": "E027", "− time": "E028", "− sensors": "E029", "− missing flags": "E030"}
+
+
+def exists(exp_id) -> bool:
+    return exp_id is not None and run_json_path(exp_id).exists()
+
+
+def folds(exp_id, key="cutoff_per_fold", seed=None) -> dict:
+    d = load_run(exp_id)["details"]
+    if seed is not None:
+        d = d["per_seed"][str(seed)]
+    return {int(k): float(v) for k, v in d[key].items()}
+
+
+def uses_temperature(exp_id) -> bool:
+    """The pre-registered rule (DECISIONS #32): temperature scaling only if it lowers the cutoff loss in
+    at least 4 of the 5 folds."""
+    raw, cal = folds(exp_id), folds(exp_id, "calibrated_per_fold")
+    return sum(cal[k] < raw[k] for k in raw) >= 4
+
+
+def reported(exp_id, scaled) -> dict:
+    if scaled is None:
+        scaled = uses_temperature(exp_id)
+    return folds(exp_id, "calibrated_per_fold" if scaled else "cutoff_per_fold")
+
+
+def seed_std(exp_id) -> float:
+    """Mean over folds of the std over seeds of the per-fold score: the seed noise of one fold's score."""
+    per_seed = pd.DataFrame({s: folds(exp_id, seed=s) for s in load_run(exp_id)["details"]["seeds"]})
+    return float(per_seed.std(axis=1, ddof=1).mean())
+
+
+def delta_cols(ref: dict, new: dict, label: str) -> dict:
+    if ref == new:  # the reference itself
+        return {f"Δ vs {label}": 0.0, f"Δ std ({label})": np.nan, f"folds agreeing ({label})": ""}
+    d = paired_delta(ref, new)
+    return {f"Δ vs {label}": d["delta"], f"Δ std ({label})": d["delta_std"],
+            f"folds agreeing ({label})": f"{d['same_sign_folds']}/{d['n_folds']}"}
+
+
+def summary(per_fold: dict) -> dict:
+    v = list(per_fold.values())
+    return {"CV log loss": float(np.mean(v)), "std over folds": float(np.std(v, ddof=1))}
+
+
+def model_comparison() -> pd.DataFrame:
+    rows = []
+    finals = {n: (e, s) for n, (e, s) in FINALS.items() if exists(e)}
+    lgbm = reported(*finals["LightGBM"])
+    best = min(finals, key=lambda n: np.mean(list(reported(*finals[n]).values())))
+    for name, exp_id in BASELINES.items():
+        rows.append({"model": name, "run": exp_id, **summary(folds(exp_id)), **delta_cols(lgbm, folds(exp_id), "LightGBM")})
+    for name, (exp_id, scaled) in finals.items():
+        pf, rec = reported(exp_id, scaled), load_run(exp_id)
+        seeds = rec["details"].get("seeds", [0])
+        rows.append({"model": name, "run": exp_id, **summary(pf), **delta_cols(lgbm, pf, "LightGBM"),
+                     **delta_cols(reported(*finals[best]), pf, f"best ({best})"),
+                     "temperature scaling": "yes" if (scaled or (scaled is None and uses_temperature(exp_id))) else "no",
+                     "seeds": len(seeds), "seed std per fold": seed_std(exp_id) if len(seeds) > 1 else np.nan})
+    return pd.DataFrame(rows)
+
+
+def seq_ablations() -> pd.DataFrame:
+    rows = []
+    for what, runs in ABLATIONS.items():
+        row = {"ablation": what}
+        for family, final, exp_id in (("GRU", "E082", runs[0]), ("Transformer", "E113", runs[1])):
+            if not (exists(exp_id) and exists(final)):
+                continue
+            three_seeds = len(load_run(exp_id)["details"]["seeds"]) > 1
+            ref = folds(final) if three_seeds else folds(final, seed=0)
+            new = folds(exp_id)
+            d = paired_delta(ref, new)
+            noise = pd.DataFrame({s: folds(final, seed=s) for s in load_run(final)["details"]["seeds"]}).std(axis=1, ddof=1)
+            row |= {f"{family} run": exp_id, f"{family} CV": np.mean(list(new.values())), f"{family} Δ": d["delta"],
+                    f"{family} Δ std": d["delta_std"], f"{family} folds agreeing": f"{d['same_sign_folds']}/5",
+                    f"{family} folds with |Δ| > seed std": f"{sum(abs(d['per_fold'][k]) > noise[k] for k in new)}/5"}
+        if len(row) > 1:
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def lgbm_ablations() -> pd.DataFrame:
+    rows = []
+    for direction, runs in (("add to the current row", LGBM_ADD), ("remove from all features", LGBM_REMOVE)):
+        ref_id = next(iter(runs.values()))
+        for what, exp_id in runs.items():
+            pf = folds(exp_id)
+            rows.append({"direction": direction, "feature group": what, "run": exp_id, **summary(pf),
+                         **delta_cols(folds(ref_id), pf, "reference")})
+    out = pd.DataFrame(rows)
+    out.attrs["note"] = "25% of the inner-train rows (DECISIONS #19)"
+    return out
+
+
+def main():
+    TABLES.mkdir(parents=True, exist_ok=True)
+    FIGURES.mkdir(parents=True, exist_ok=True)
+    tables = {
+        "report_1_baselines": pd.DataFrame([{"model": n, "run": e, **summary(folds(e))} for n, e in BASELINES.items()]),
+        "report_2_lgbm_ablations": lgbm_ablations(),
+        "report_3_model_comparison": model_comparison(),
+        "report_4_seq_ablations": seq_ablations(),
+    }
+    for name, table in tables.items():
+        table.to_csv(TABLES / f"{name}.csv", index=False)
+    # tables written by other stages, copied under the report's names when they exist
+    for src, dst in (("ensemble.csv", "report_5_ensemble.csv"), ("ensemble_weights.csv", "report_5_ensemble_weights.csv"),
+                     ("generation_diagnostics_fold0.csv", "report_6_generator_diagnostics.csv"),
+                     ("generator_event_head_fold0.csv", "report_6_generator_event_heads.csv"),
+                     ("generation_examples_fold0.md", "report_6_generation_examples.md")):
+        for root in (OUTPUT_ROOT, REPO_ROOT):
+            if (root / "results" / "tables" / src).exists():
+                shutil.copyfile(root / "results" / "tables" / src, TABLES / dst)
+                break
+    with pd.option_context("display.width", 250, "display.max_columns", 30, "display.float_format", "{:.4f}".format):
+        for name, table in tables.items():
+            print(f"\n{name}\n{table}")
+
+
+if __name__ == "__main__":
+    main()
