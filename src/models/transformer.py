@@ -5,7 +5,8 @@ categoricals and the numeric inputs, mixed by a linear layer, plus a learned emb
 position inside the window. With the full-history window (>= the longest sequence) that position is
 the event's absolute index, which is allowed (DECISIONS #16). Pre-LayerNorm blocks with causal
 self-attention: step t attends only to steps <= t, so, as with the GRU, one pass over a sequence
-predicts every position. Time enters through the log-gap input.
+predicts every position. Time enters through the log-gap input. `positions=False` drops the position
+embedding (ablation): order then comes only from the causal mask and the log-gap inputs.
 
 Attention uses PyTorch's plain ("math") kernel: deterministic, and fast enough for 250-step windows.
 """
@@ -51,14 +52,14 @@ class Block(nn.Module):
 class TransformerModel(SequenceModel):
     def __init__(self, n_num: int, use_categoricals: bool = True, event_dim: int = 32, cat_dim: int = 4,
                  d_model: int = 128, layers: int = 3, heads: int = 4, ff_mult: int = 4, dropout: float = 0.1,
-                 max_len: int = 256):
+                 max_len: int = 256, positions: bool = True):
         super().__init__()
         sizes = [len(v) + 1 for v in SEQ_CATEGORICALS.values()]  # + padding code 0
         n_used = len(sizes) if use_categoricals else 1  # the event type is always used
         dims = [event_dim] + [cat_dim] * (n_used - 1)
         self.embeddings = nn.ModuleList(nn.Embedding(s, d, padding_idx=0) for s, d in zip(sizes, dims))
         self.input = nn.Linear(sum(dims) + n_num, d_model)
-        self.position = nn.Embedding(max_len, d_model)
+        self.position = nn.Embedding(max_len, d_model) if positions else None
         self.drop = nn.Dropout(dropout)
         self.blocks = nn.ModuleList(Block(d_model, heads, ff_mult, dropout) for _ in range(layers))
         self.ln = nn.LayerNorm(d_model)
@@ -67,10 +68,12 @@ class TransformerModel(SequenceModel):
     def forward(self, cat: torch.Tensor, num: torch.Tensor) -> torch.Tensor:
         """cat [B, T, n_cat] int64, num [B, T, n_num] float32 -> logits [B, T, 14]."""
         T = cat.shape[1]
-        if T > self.position.num_embeddings:
-            raise ValueError(f"window of {T} steps exceeds max_len {self.position.num_embeddings}")
         x = [emb(cat[:, :, j]) for j, emb in enumerate(self.embeddings)] + [num]
-        h = self.input(torch.cat(x, dim=-1)) + self.position(torch.arange(T, device=cat.device))
+        h = self.input(torch.cat(x, dim=-1))
+        if self.position is not None:
+            if T > self.position.num_embeddings:
+                raise ValueError(f"window of {T} steps exceeds max_len {self.position.num_embeddings}")
+            h = h + self.position(torch.arange(T, device=cat.device))
         h = self.drop(h)
         for block in self.blocks:
             h = block(h)

@@ -85,6 +85,8 @@ def test_normaliser_fits_on_given_sequences_only():
 SMALL_MODELS = {
     "gru": lambda n_num: GRUModel(n_num=n_num, hidden=16, d_input=16, layers=2),
     "transformer": lambda n_num: TransformerModel(n_num=n_num, d_model=16, layers=2, heads=2, ff_mult=2),
+    "transformer_no_positions": lambda n_num: TransformerModel(n_num=n_num, d_model=16, layers=2, heads=2, ff_mult=2,
+                                                               positions=False),
 }
 
 
