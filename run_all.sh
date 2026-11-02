@@ -5,7 +5,7 @@
 # Expects the Python environment from requirements.txt to be active.
 set -euo pipefail
 cd "$(dirname "$0")"
-STAGES=(checksums tests eda validation lightgbm lgbm_search lgbm_tuning gru_search transformer_search)
+STAGES=(checksums tests eda validation lightgbm lgbm_search lgbm_tuning lgbm_predictions gru_search transformer_search error_analysis)
 
 run_notebook() {  # executed copies go to $EVENTFLOW_OUTPUT_DIR/notebooks if set (cluster), else in place
     if [ -n "${EVENTFLOW_OUTPUT_DIR:-}" ]; then
@@ -28,12 +28,14 @@ stage_lgbm_search() {  # sequential here; on the cluster jobs/03b_lgbm_search.sb
     for trial in $(seq 0 23); do python -m src.tune_lgbm --trial "$trial"; done
 }
 stage_lgbm_tuning() { run_notebook 03b_lightgbm_tuning; }
+stage_lgbm_predictions() { python -m src.refit_lgbm; }  # E056's cutoff predictions, for the error analysis
 stage_gru_search() {  # needs a GPU; on the cluster: jobs/04_gru_search.sbatch
     python -m src.train_seq --config configs/gru.yaml $(for i in $(seq 0 23); do printf -- '--trial %d ' "$i"; done)
 }
 stage_transformer_search() {  # needs a GPU; on the cluster: jobs/05_transformer_search.sbatch
     python -m src.train_seq --config configs/transformer.yaml $(for i in $(seq 0 23); do printf -- '--trial %d ' "$i"; done)
 }
+stage_error_analysis() { run_notebook 06_error_analysis; }  # needs E082's and E056's predictions
 
 if [ $# -eq 0 ]; then set -- "${STAGES[@]}"; fi
 for stage in "$@"; do
