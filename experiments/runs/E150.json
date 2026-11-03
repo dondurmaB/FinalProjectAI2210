@@ -1,0 +1,54 @@
+{
+ "date": "2026-11-03",
+ "git_commit": "813d6ab",
+ "exp_id": "E150",
+ "model": "seed average",
+ "features": "transformer E113, its 3 seeds temperature-scaled, then log-probability averaging",
+ "validation": "5-fold GroupKFold (seed 2210), folds [0, 1, 2, 3, 4]; the members' frozen-cutoff predictions (data/splits/folds_cutoffs.csv); weights and temperatures fitted on each fold's inner-validation predictions only (inner 10% of training-fold systems, prefix 90-220)",
+ "hyperparameters": {
+  "exp": "E113",
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "temperature": true,
+  "averaging": "log-probability"
+ },
+ "val_logloss": "",
+ "val_logloss_testlike": 1.4823806312781147,
+ "val_testlike_std": 0.008918167263080852,
+ "test_logloss": "",
+ "notes": "\u0394 vs the single-seed mean -0.0133 \u00b1 0.0013 (5/5 folds); table seed_average.csv",
+ "host": "ws-l1-011",
+ "slurm_job_id": "275603",
+ "details": {
+  "cutoff_per_fold": {
+   "0": 1.4708510776541972,
+   "1": 1.4944693115984118,
+   "2": 1.4774155696729057,
+   "3": 1.4830489875892632,
+   "4": 1.4861182098757963
+  },
+  "single_seed_mean_per_fold": {
+   "0": 1.485199703646982,
+   "1": 1.508780343884818,
+   "2": 1.4906665466225837,
+   "3": 1.4941575679889272,
+   "4": 1.4995593922364314
+  },
+  "paired_delta_vs_single_seed_mean": {
+   "delta": -0.013292079597833606,
+   "delta_std": 0.001317776980012291,
+   "same_sign_folds": 5,
+   "n_folds": 5,
+   "per_fold": {
+    "0": -0.014348625992784747,
+    "1": -0.014311032286406178,
+    "2": -0.013250976949678028,
+    "3": -0.011108580399664003,
+    "4": -0.013441182360635073
+   }
+  }
+ }
+}

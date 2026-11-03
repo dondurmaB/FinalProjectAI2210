@@ -1,0 +1,164 @@
+{
+ "date": "2026-11-03",
+ "git_commit": "813d6ab",
+ "exp_id": "E157",
+ "model": "ensemble",
+ "features": "LightGBM E056, per seed + GRU E082 temperature-scaled, per seed + Transformer E113 temperature-scaled, per seed",
+ "validation": "5-fold GroupKFold (seed 2210), folds [0, 1, 2, 3, 4]; the members' frozen-cutoff predictions (data/splits/folds_cutoffs.csv); weights and temperatures fitted on each fold's inner-validation predictions only (inner 10% of training-fold systems, prefix 90-220)",
+ "hyperparameters": {
+  "members": {
+   "LightGBM": "E056",
+   "GRU": "E082",
+   "Transformer": "E113"
+  },
+  "member_temperature": {
+   "LightGBM": false,
+   "GRU": true,
+   "Transformer": true
+  },
+  "seed_averaging": {
+   "LightGBM": null,
+   "GRU": null,
+   "Transformer": null
+  },
+  "combination": "probability",
+  "weights": "convex, per fold (and per seed for per-seed members), fitted on inner validation"
+ },
+ "val_logloss": "",
+ "val_logloss_testlike": 1.4390648846486553,
+ "val_testlike_std": 0.006213130530021099,
+ "test_logloss": "",
+ "notes": "\u0394 vs GRU alone -0.0063 \u00b1 0.0010 (5/5 folds); table ensemble.csv",
+ "host": "ws-l1-011",
+ "slurm_job_id": "275603",
+ "details": {
+  "cutoff_per_fold": {
+   "0": 1.4323500474973232,
+   "1": 1.4482401740177246,
+   "2": 1.4349236095992914,
+   "3": 1.4417183389799995,
+   "4": 1.4380922531489384
+  },
+  "paired_delta_vs_best_single": {
+   "reference": "GRU",
+   "delta": -0.006290522394362519,
+   "delta_std": 0.001005903449204287,
+   "same_sign_folds": 5,
+   "n_folds": 5,
+   "per_fold": {
+    "0": -0.005952099467526839,
+    "1": -0.0060322182965928395,
+    "2": -0.005271095387333391,
+    "3": -0.007970639421448489,
+    "4": -0.006226559398911036
+   }
+  },
+  "weights": [
+   {
+    "seed": 0,
+    "fold": 0,
+    "LightGBM": 0.23070325297272756,
+    "GRU": 0.7167118024315458,
+    "Transformer": 0.05258494459572668
+   },
+   {
+    "seed": 0,
+    "fold": 1,
+    "LightGBM": 0.20170782598864948,
+    "GRU": 0.7382070340756159,
+    "Transformer": 0.0600851399357347
+   },
+   {
+    "seed": 0,
+    "fold": 2,
+    "LightGBM": 0.1783186090445608,
+    "GRU": 0.7313625733492912,
+    "Transformer": 0.090318817606148
+   },
+   {
+    "seed": 0,
+    "fold": 3,
+    "LightGBM": 0.23264782767025052,
+    "GRU": 0.7480896591380422,
+    "Transformer": 0.019262513191707308
+   },
+   {
+    "seed": 0,
+    "fold": 4,
+    "LightGBM": 0.2330722761555938,
+    "GRU": 0.7451447431385528,
+    "Transformer": 0.021782980705853397
+   },
+   {
+    "seed": 1,
+    "fold": 0,
+    "LightGBM": 0.25664530163008764,
+    "GRU": 0.7394575889322651,
+    "Transformer": 0.0038971094376472662
+   },
+   {
+    "seed": 1,
+    "fold": 1,
+    "LightGBM": 0.19612337891046336,
+    "GRU": 0.7396070501116263,
+    "Transformer": 0.06426957097791039
+   },
+   {
+    "seed": 1,
+    "fold": 2,
+    "LightGBM": 0.17857787898460975,
+    "GRU": 0.7598373282887546,
+    "Transformer": 0.06158479272663568
+   },
+   {
+    "seed": 1,
+    "fold": 3,
+    "LightGBM": 0.22558083714737678,
+    "GRU": 0.7353297667532274,
+    "Transformer": 0.039089396099395934
+   },
+   {
+    "seed": 1,
+    "fold": 4,
+    "LightGBM": 0.22636900054519066,
+    "GRU": 0.7112495954105069,
+    "Transformer": 0.062381404044302466
+   },
+   {
+    "seed": 2,
+    "fold": 0,
+    "LightGBM": 0.25410277355520616,
+    "GRU": 0.7202053216967064,
+    "Transformer": 0.02569190474808757
+   },
+   {
+    "seed": 2,
+    "fold": 1,
+    "LightGBM": 0.2102828270019176,
+    "GRU": 0.7488140814540993,
+    "Transformer": 0.0409030915439831
+   },
+   {
+    "seed": 2,
+    "fold": 2,
+    "LightGBM": 0.1912799311852124,
+    "GRU": 0.7359203066333014,
+    "Transformer": 0.07279976218148625
+   },
+   {
+    "seed": 2,
+    "fold": 3,
+    "LightGBM": 0.23439572390525357,
+    "GRU": 0.6998411174708802,
+    "Transformer": 0.06576315862386632
+   },
+   {
+    "seed": 2,
+    "fold": 4,
+    "LightGBM": 0.2245295631450381,
+    "GRU": 0.6973807982491649,
+    "Transformer": 0.078089638605797
+   }
+  ]
+ }
+}

@@ -1,0 +1,83 @@
+{
+ "date": "2026-11-03",
+ "git_commit": "813d6ab",
+ "exp_id": "E167",
+ "model": "ensemble",
+ "features": "LightGBM E056 + GRU E082 (temperature-scaled, seeds log-averaged), log-probability",
+ "validation": "5-fold GroupKFold (seed 2210), folds [0, 1, 2, 3, 4]; the members' frozen-cutoff predictions (data/splits/folds_cutoffs.csv); weights and temperatures fitted on each fold's inner-validation predictions only (inner 10% of training-fold systems, prefix 90-220)",
+ "hyperparameters": {
+  "members": {
+   "LightGBM": "E056",
+   "GRU": "E082"
+  },
+  "combination": "log-probability",
+  "check": "temperatures A, weights B",
+  "split": "each fold's inner-validation systems halved at random (seeded)"
+ },
+ "val_logloss": "",
+ "val_logloss_testlike": 1.432853272169116,
+ "val_testlike_std": 0.006395520343558814,
+ "test_logloss": "",
+ "notes": "robustness check, temperatures A, weights B: \u0394 vs the standard fit +0.00006 \u00b1 0.00005; table ensemble_check.csv",
+ "host": "ws-l1-011",
+ "slurm_job_id": "275603",
+ "details": {
+  "cutoff_per_fold": {
+   "0": 1.425858469909,
+   "1": 1.4421524034576756,
+   "2": 1.428755201368655,
+   "3": 1.4359644918783205,
+   "4": 1.4315357942319293
+  },
+  "paired_delta_vs_standard": {
+   "delta": 5.8876871033630704e-05,
+   "delta_std": 4.690644682071705e-05,
+   "same_sign_folds": 5,
+   "n_folds": 5,
+   "per_fold": {
+    "0": 0.00010102495802866152,
+    "1": 0.00010729701697331784,
+    "2": 1.6795429550020557e-05,
+    "3": 6.407456099855047e-05,
+    "4": 5.192389617603155e-06
+   }
+  },
+  "weights": [
+   {
+    "variant": "temperatures A, weights B",
+    "fold": 0,
+    "LightGBM": 0.20866549249385827,
+    "GRU": 0.7913345075061418,
+    "inner systems A": 260
+   },
+   {
+    "variant": "temperatures A, weights B",
+    "fold": 1,
+    "LightGBM": 0.17485900085110156,
+    "GRU": 0.8251409991488985,
+    "inner systems A": 260
+   },
+   {
+    "variant": "temperatures A, weights B",
+    "fold": 2,
+    "LightGBM": 0.17845036590304425,
+    "GRU": 0.8215496340969558,
+    "inner systems A": 260
+   },
+   {
+    "variant": "temperatures A, weights B",
+    "fold": 3,
+    "LightGBM": 0.19195491829819092,
+    "GRU": 0.8080450817018091,
+    "inner systems A": 260
+   },
+   {
+    "variant": "temperatures A, weights B",
+    "fold": 4,
+    "LightGBM": 0.21342293334576165,
+    "GRU": 0.7865770666542383,
+    "inner systems A": 260
+   }
+  ]
+ }
+}

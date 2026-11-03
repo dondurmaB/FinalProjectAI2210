@@ -1,0 +1,86 @@
+{
+ "date": "2026-11-03",
+ "git_commit": "813d6ab",
+ "exp_id": "E161",
+ "model": "ensemble",
+ "features": "LightGBM E056, per seed + Transformer E113 temperature-scaled, seeds averaged (log-probability)",
+ "validation": "5-fold GroupKFold (seed 2210), folds [0, 1, 2, 3, 4]; the members' frozen-cutoff predictions (data/splits/folds_cutoffs.csv); weights and temperatures fitted on each fold's inner-validation predictions only (inner 10% of training-fold systems, prefix 90-220)",
+ "hyperparameters": {
+  "members": {
+   "LightGBM": "E056",
+   "Transformer": "E113"
+  },
+  "member_temperature": {
+   "LightGBM": false,
+   "Transformer": true
+  },
+  "seed_averaging": {
+   "LightGBM": null,
+   "Transformer": "log-probability"
+  },
+  "combination": "probability",
+  "weights": "convex, per fold (and per seed for per-seed members), fitted on inner validation"
+ },
+ "val_logloss": "",
+ "val_logloss_testlike": 1.4642445813520333,
+ "val_testlike_std": 0.006442064372030308,
+ "test_logloss": "",
+ "notes": "\u0394 vs GRU alone +0.0280 \u00b1 0.0019 (5/5 folds); table ensemble_seedavg.csv",
+ "host": "ws-l1-011",
+ "slurm_job_id": "275603",
+ "details": {
+  "cutoff_per_fold": {
+   "0": 1.457009129356629,
+   "1": 1.474255377514629,
+   "2": 1.4606299866029888,
+   "3": 1.4645761664893402,
+   "4": 1.4647522467965783
+  },
+  "paired_delta_vs_best_single": {
+   "reference": "GRU",
+   "delta": 0.028023695633070434,
+   "delta_std": 0.001877078375942772,
+   "same_sign_folds": 5,
+   "n_folds": 5,
+   "per_fold": {
+    "0": 0.028461637010660734,
+    "1": 0.028575858672414745,
+    "2": 0.029308056117292036,
+    "3": 0.024723035451000186,
+    "4": 0.029049890913984466
+   }
+  },
+  "weights": [
+   {
+    "seed": null,
+    "fold": 0,
+    "LightGBM": 0.5090798576818192,
+    "Transformer": 0.4909201423181809
+   },
+   {
+    "seed": null,
+    "fold": 1,
+    "LightGBM": 0.4739712609831926,
+    "Transformer": 0.5260287390168075
+   },
+   {
+    "seed": null,
+    "fold": 2,
+    "LightGBM": 0.4556324433656543,
+    "Transformer": 0.5443675566343458
+   },
+   {
+    "seed": null,
+    "fold": 3,
+    "LightGBM": 0.5027249319208816,
+    "Transformer": 0.4972750680791184
+   },
+   {
+    "seed": null,
+    "fold": 4,
+    "LightGBM": 0.5076223838999703,
+    "Transformer": 0.4923776161000298
+   }
+  ]
+ }
+}

@@ -1,0 +1,146 @@
+{
+ "date": "2026-11-03",
+ "git_commit": "813d6ab",
+ "exp_id": "E152",
+ "model": "ensemble",
+ "features": "LightGBM E056, per seed + GRU E082 temperature-scaled, per seed",
+ "validation": "5-fold GroupKFold (seed 2210), folds [0, 1, 2, 3, 4]; the members' frozen-cutoff predictions (data/splits/folds_cutoffs.csv); weights and temperatures fitted on each fold's inner-validation predictions only (inner 10% of training-fold systems, prefix 90-220)",
+ "hyperparameters": {
+  "members": {
+   "LightGBM": "E056",
+   "GRU": "E082"
+  },
+  "member_temperature": {
+   "LightGBM": false,
+   "GRU": true
+  },
+  "seed_averaging": {
+   "LightGBM": null,
+   "GRU": null
+  },
+  "combination": "log-probability",
+  "weights": "convex, per fold (and per seed for per-seed members), fitted on inner validation"
+ },
+ "val_logloss": "",
+ "val_logloss_testlike": 1.4378285064747267,
+ "val_testlike_std": 0.006069485011183713,
+ "test_logloss": "",
+ "notes": "\u0394 vs GRU alone -0.0075 \u00b1 0.0010 (5/5 folds); table ensemble.csv",
+ "host": "ws-l1-011",
+ "slurm_job_id": "275603",
+ "details": {
+  "cutoff_per_fold": {
+   "0": 1.4313700701745473,
+   "1": 1.4466420682358672,
+   "2": 1.4339954913041482,
+   "3": 1.441035268031424,
+   "4": 1.4360996346276467
+  },
+  "paired_delta_vs_best_single": {
+   "reference": "GRU",
+   "delta": -0.007526900568291283,
+   "delta_std": 0.0009844049569827293,
+   "same_sign_folds": 5,
+   "n_folds": 5,
+   "per_fold": {
+    "0": -0.006932076790302721,
+    "1": -0.0076303240784503235,
+    "2": -0.0061992136824766675,
+    "3": -0.008653710370023937,
+    "4": -0.00821917792020277
+   }
+  },
+  "weights": [
+   {
+    "seed": 0,
+    "fold": 0,
+    "LightGBM": 0.29697672784966994,
+    "GRU": 0.70302327215033
+   },
+   {
+    "seed": 0,
+    "fold": 1,
+    "LightGBM": 0.2712737550547479,
+    "GRU": 0.7287262449452522
+   },
+   {
+    "seed": 0,
+    "fold": 2,
+    "LightGBM": 0.27204635689864437,
+    "GRU": 0.7279536431013556
+   },
+   {
+    "seed": 0,
+    "fold": 3,
+    "LightGBM": 0.2878878940312302,
+    "GRU": 0.7121121059687698
+   },
+   {
+    "seed": 0,
+    "fold": 4,
+    "LightGBM": 0.28942074180963756,
+    "GRU": 0.7105792581903625
+   },
+   {
+    "seed": 1,
+    "fold": 0,
+    "LightGBM": 0.30229978070149205,
+    "GRU": 0.697700219298508
+   },
+   {
+    "seed": 1,
+    "fold": 1,
+    "LightGBM": 0.27035216947616236,
+    "GRU": 0.7296478305238376
+   },
+   {
+    "seed": 1,
+    "fold": 2,
+    "LightGBM": 0.25766702772939587,
+    "GRU": 0.7423329722706041
+   },
+   {
+    "seed": 1,
+    "fold": 3,
+    "LightGBM": 0.29074749484549695,
+    "GRU": 0.7092525051545031
+   },
+   {
+    "seed": 1,
+    "fold": 4,
+    "LightGBM": 0.30034921377492885,
+    "GRU": 0.6996507862250712
+   },
+   {
+    "seed": 2,
+    "fold": 0,
+    "LightGBM": 0.3119102598585518,
+    "GRU": 0.6880897401414482
+   },
+   {
+    "seed": 2,
+    "fold": 1,
+    "LightGBM": 0.2767269926242864,
+    "GRU": 0.7232730073757137
+   },
+   {
+    "seed": 2,
+    "fold": 2,
+    "LightGBM": 0.2701315480364122,
+    "GRU": 0.7298684519635878
+   },
+   {
+    "seed": 2,
+    "fold": 3,
+    "LightGBM": 0.3076579374782724,
+    "GRU": 0.6923420625217276
+   },
+   {
+    "seed": 2,
+    "fold": 4,
+    "LightGBM": 0.30388088064464813,
+    "GRU": 0.696119119355352
+   }
+  ]
+ }
+}
