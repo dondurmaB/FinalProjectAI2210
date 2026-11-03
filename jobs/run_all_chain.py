@@ -29,7 +29,7 @@ JOBS = {
     "transformer_ablations": (["transformer_ablations"], GPU + ["--time=04:00:00"], ["transformer"]),
     "transformer_search2": (["transformer_search2"], GPU + ["--time=05:00:00"], ["transformer_ablations"]),
     "transformer_final2": (["transformer_final2"], GPU + ["--time=05:00:00"], ["transformer_search2"]),
-    "finish": (["generation_eval", "generation_stress", "error_analysis", "seed_average", "ensemble", "ensemble_check",
+    "finish": (["generation_eval", "generation_stress", "error_analysis", "seed_average", "ensemble", "ensemble_check", "ensemble_inclusion",
                 "test_predictions", "test_score", "report_tables"],
                CPU + ["--cpus-per-task=4", "--mem=32G", "--time=04:00:00"], ["lgbm_final", "transformer_final2"]),
 }
