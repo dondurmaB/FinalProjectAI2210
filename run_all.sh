@@ -56,7 +56,7 @@ stage_error_analysis() { run_notebook 06_error_analysis; }  # needs E082's and E
 stage_seed_average() { python -m src.seed_average E082 E113; }
 stage_ensemble() {  # per-seed members, then seed-averaged members (DECISIONS #44)
     python -m src.ensemble --member LightGBM=E056 --member GRU=E082:T --member Transformer=E113:T
-    python -m src.ensemble --member LightGBM=E056 --member GRU=E082:T:avg --member Transformer=E113:T:avg --tag seedavg
+    python -m src.ensemble --member LightGBM=E056 --member GRU=E082:T:logavg --member Transformer=E113:T:logavg --tag seedavg
 }
 stage_report_tables() { python -m src.report_tables; }
 stage_test_predictions() { python -m src.predict_test; }  # saved fold models -> test predictions; reads no labels

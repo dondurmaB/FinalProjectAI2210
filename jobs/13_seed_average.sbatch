@@ -11,7 +11,7 @@
 source jobs/env.sh
 python -m pytest -q tests/test_ensemble.py
 python -m src.seed_average E082 E113  # both ways of averaging seeds (DECISIONS #44)
-python -m src.ensemble --member LightGBM=E056 --member GRU=E082:T:avg --member Transformer=E113:T:avg --tag seedavg
+python -m src.ensemble --member LightGBM=E056 --member GRU=E082:T:logavg --member Transformer=E113:T:logavg --tag seedavg
 python - <<'PY'
 import pandas as pd
 from src.ensemble import TABLES
