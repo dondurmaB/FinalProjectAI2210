@@ -75,13 +75,15 @@ def run_config(spec: dict, run_id: str) -> dict:
 
 
 def search_configs(spec: dict) -> list:
-    """Random-search trials: trial 0 = base; then distinct seeded draws from spec['search']['space'].
+    """Random-search trials: trial 0 = base (unless include_base: false); then distinct seeded draws from
+    spec['search']['space'].
 
-    Space entries are lists (pick one) or {log_uniform: [lo, hi]}; keys are 'section.param'.
+    Space entries are lists (pick one) or {log_uniform: [lo, hi]}; keys are 'section.param', or a
+    top-level key such as 'window'.
     """
     search = spec["search"]
     rng = np.random.default_rng(SEED)
-    trials = [{}]
+    trials = [{}] if search.get("include_base", True) else []
     while len(trials) < search["n_trials"]:
         draw = {}
         for key, values in search["space"].items():
@@ -96,8 +98,11 @@ def search_configs(spec: dict) -> list:
     for draw in trials:
         over = {}
         for key, v in draw.items():
-            section, param = key.split(".")
-            over.setdefault(section, {})[param] = v
+            if "." in key:
+                section, param = key.split(".")
+                over.setdefault(section, {})[param] = v
+            else:
+                over[key] = v
         configs.append({"overrides": draw, "config": _merge(_merge(spec["base"], over), search.get("fixed", {}))})
     return configs
 
