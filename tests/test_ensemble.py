@@ -78,6 +78,8 @@ def test_seed_average_is_the_row_mean_and_pairs_with_lightgbm():
     gru = {s: (frame(keys, y, p, fold).assign(seed=s, temperature=1.0),) * 2 for s, p in enumerate(seeds)}
     avg = average_seeds(list(gru.values()))
     assert np.allclose(avg[0][EVENTS].to_numpy(), np.mean(seeds, axis=0)) and "seed" not in avg[0]
+    geo = np.exp(np.mean(np.log(seeds), axis=0))
+    assert np.allclose(average_seeds(list(gru.values()), "log-probability")[0][EVENTS].to_numpy(), geo / geo.sum(1, keepdims=True))
     members = {"lgbm": {None: (frame(keys, y, lgbm, fold),) * 2}, "gru": {None: avg}}
     examples = avg[0][KEYS + ["fold", "target"]]
     _, weights = evaluate(("lgbm", "gru"), members, examples, "log-probability")

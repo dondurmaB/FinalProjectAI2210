@@ -3,7 +3,8 @@
     python -m src.ensemble --member LightGBM=E056 --member GRU=E082:T --member Transformer=E113:T
         # ":T" = the member is temperature-scaled (its per-fold, per-seed temperature, as reported)
     python -m src.ensemble --member LightGBM=E056 --member GRU=E082:T:avg --tag seedavg
-        # ":avg" = the member's seeds averaged into one prediction per fold (src/seed_average.py)
+        # ":avg" = the member's seeds averaged into one prediction per fold (src/seed_average.py);
+        # ":logavg" = the same with log-probability averaging (normalised geometric mean)
 
 For each combination of two or more members and each way of combining (DECISIONS #42):
 * probability averaging: p = sum_m w_m p_m;
@@ -17,8 +18,9 @@ of the others (LightGBM has one fit, used with every seed); each seed is scored 
 the per-fold score is the mean over seeds. Single members are scored the same way, so they reproduce
 their logged CV. Every ensemble is compared fold by fold with the best single member.
 
-A seed-averaged member (":avg") is one prediction per fold: the probabilities of its seeds, each
-temperature-scaled first if ":T", averaged per row, on the cutoffs and on the inner rows alike.
+A seed-averaged member (":avg" or ":logavg") is one prediction per fold: the probabilities (or
+log-probabilities) of its seeds, each temperature-scaled first if ":T", averaged per row with equal
+weights, on the cutoffs and on the inner rows alike.
 
 Output (results/tables under the output root): ensemble.csv, ensemble_weights.csv (with --tag X:
 ensemble_X.csv, ensemble_weights_X.csv).
@@ -71,10 +73,10 @@ def fit_weights(probas: list, y: np.ndarray, method: str) -> np.ndarray:
     return w / w.sum()
 
 
-def load_member(exp_id: str, scaled: bool, examples: pd.DataFrame, targets: pd.DataFrame, average: bool = False) -> dict:
+def load_member(exp_id: str, scaled: bool, examples: pd.DataFrame, targets: pd.DataFrame, average: str | None = None) -> dict:
     """{seed: (cutoff frame, inner frame)}, each with KEYS, fold, target, y (code) and the 14 probabilities,
     sorted by fold and KEYS. LightGBM's single fit comes back under seed None, and so does the seed
-    average (average=True). `targets`: the next event of every (sequence_id, prefix_len) of the training data."""
+    average (average = "probability" or "log-probability", as in combine). `targets`: the next event of every (sequence_id, prefix_len) of the training data."""
     code = {e: i for i, e in enumerate(EVENTS)}
     cut = pd.read_parquet(PRED_DIR / f"{exp_id}.parquet").drop(columns=["fold"], errors="ignore")
     inner = pd.read_parquet(PRED_DIR / f"{exp_id}_inner.parquet")
@@ -96,15 +98,15 @@ def load_member(exp_id: str, scaled: bool, examples: pd.DataFrame, targets: pd.D
             f = f.assign(**{e: p[:, i] for i, e in enumerate(EVENTS)}, y=f["target"].map(code).to_numpy())
             pair.append(f.sort_values(["fold"] + KEYS).reset_index(drop=True))
         out[None if seed is None else int(seed)] = tuple(pair)
-    return {None: average_seeds(list(out.values()))} if average else out
+    return {None: average_seeds(list(out.values()), average)} if average else out
 
 
-def average_seeds(per_seed: list) -> tuple:
-    """(cutoff frame, inner frame) whose probabilities are the mean over the seeds' frames."""
+def average_seeds(per_seed: list, method: str = "probability") -> tuple:
+    """(cutoff frame, inner frame) whose probabilities are the equal-weight combination of the seeds' frames."""
     pair = []
     for frames in zip(*per_seed):
         assert aligned(list(frames)), "seeds predict different rows"
-        p = np.mean([f[EVENTS].to_numpy() for f in frames], axis=0)
+        p = combine([f[EVENTS].to_numpy() for f in frames], np.full(len(frames), 1 / len(frames)), method)
         pair.append(frames[0].drop(columns=["seed", "temperature"], errors="ignore").assign(**{e: p[:, i] for i, e in enumerate(EVENTS)}))
     return tuple(pair)
 
@@ -142,15 +144,16 @@ def evaluate(names: tuple, members: dict, examples: pd.DataFrame, method: str | 
 def main():
     ap = argparse.ArgumentParser(description="Ensembles of the final models, weights fitted on inner validation.")
     ap.add_argument("--member", action="append", required=True,
-                    help="NAME=EXP_ID[:T][:avg] (T: temperature-scaled; avg: seeds averaged)")
+                    help="NAME=EXP_ID[:T][:avg|:logavg] (T: temperature-scaled; avg/logavg: seeds averaged)")
     ap.add_argument("--tag", default="", help="suffix of the output tables")
     args = ap.parse_args()
     spec = {}
     for m in args.member:
         name, rest = m.split("=")
         exp_id, *flags = rest.split(":")
-        assert set(flags) <= {"T", "avg"}, f"unknown flags in {m}"
-        spec[name] = (exp_id, "T" in flags, "avg" in flags)
+        assert set(flags) <= {"T", "avg", "logavg"} and not {"avg", "logavg"} <= set(flags), f"bad flags in {m}"
+        average = "probability" if "avg" in flags else "log-probability" if "logavg" in flags else None
+        spec[name] = (exp_id, "T" in flags, average)
 
     train = add_next_event_target(load_train())
     examples = cutoff_examples(train, load_splits())
@@ -159,7 +162,7 @@ def main():
     members = {}
     for name, (exp_id, scaled, average) in spec.items():
         members[name] = load_member(exp_id, scaled, examples, targets, average)
-        print(f"{name} ({exp_id}{', temperature-scaled' if scaled else ''}{', seeds averaged' if average else ''}): "
+        print(f"{name} ({exp_id}{', temperature-scaled' if scaled else ''}{f', seeds averaged ({average})' if average else ''}): "
               f"seeds {list(members[name])}", flush=True)
 
     singles = {n: evaluate((n,), members, examples, None)[0] for n in members}
