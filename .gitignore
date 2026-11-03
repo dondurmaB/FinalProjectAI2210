@@ -23,6 +23,9 @@ results/rollouts/
 # Cluster job logs, and cluster job outputs (rsynced to the laptop and committed there)
 logs/
 outputs/
+# The one-time test-score lock (src/test_score.py): never committed, so a fresh clone can score once
+.test_scored
+experiments/experiment_log.lock
 
 # OS / editor
 .DS_Store

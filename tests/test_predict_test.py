@@ -106,3 +106,21 @@ def test_prediction_stage_needs_the_owner_choices(final_runs):
         pt.predict({**config("probability"), "ensemble": None}, test, train, splits)
     with pytest.raises(SystemExit):
         pt.predict(config(None), test, train, splits)
+
+
+def test_test_score_runs_once(tmp_path, monkeypatch):
+    import src.test_score as tsc
+    labels = pd.DataFrame({"sequence_id": ["a", "b"], "next_event": [EVENTS[0], EVENTS[3]]})
+    p = np.full((2, len(EVENTS)), 1 / len(EVENTS))
+    (tmp_path / "test").mkdir()
+    pd.DataFrame({"sequence_id": ["b", "a"], "prefix_len": [100, 120]}).assign(**dict(zip(EVENTS, p.T))).to_parquet(
+        tmp_path / "test" / "ensemble.parquet")
+    for name, value in [("LOCK", tmp_path / "out" / ".test_scored"), ("TABLES", tmp_path / "tables"),
+                        ("TEST_DIR", tmp_path / "test"), ("load_test_labels", lambda: labels)]:
+        monkeypatch.setattr(tsc, name, value)
+    (tmp_path / "out").mkdir()
+    tsc.main()
+    scores = pd.read_csv(tmp_path / "tables" / "test_scores.csv")
+    assert np.isclose(scores["test log loss"].iloc[0], np.log(len(EVENTS)))
+    with pytest.raises(SystemExit):
+        tsc.main()

@@ -13,6 +13,7 @@ all positions of the validation sequences. E001-E003 used the template's single 
 """
 import csv
 import datetime
+import fcntl
 import json
 import os
 import socket
@@ -81,11 +82,19 @@ def _read_rows(path) -> dict:
 
 
 def upsert_log_row(row: dict) -> None:
-    """Add or replace the experiment's row in the CSV. Not safe for parallel writers.
+    """Add or replace the experiment's row in the CSV, under an exclusive lock on a sidecar file, so jobs
+    running at the same time (a GPU search and a CPU ensemble job) cannot lose each other's rows.
 
     With a separate output folder, the CSV written there is the tracked log with the rows this folder
     has produced laid over it, so after an rsync it can replace the tracked log as is.
     """
+    LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with open(LOG_PATH.with_suffix(".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        _upsert(row)
+
+
+def _upsert(row: dict) -> None:
     row = {c: row.get(c, "") for c in COLUMNS}
     if isinstance(row.get("hyperparameters"), dict):
         row["hyperparameters"] = json.dumps(row["hyperparameters"], sort_keys=True)
@@ -97,7 +106,6 @@ def upsert_log_row(row: dict) -> None:
         rows.update(_read_rows(LOG_PATH))
     rows[row["exp_id"]] = row
     rows = [rows[k] for k in sorted(rows)]
-    LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
     with open(LOG_PATH, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=COLUMNS)
         writer.writeheader()

@@ -12,7 +12,9 @@ averaged), per fold:
 The two ways of averaging are then compared fold by fold (log-probability - probability); the one that
 is better in more folds is the averaging rule for the test predictions (DECISIONS #44).
 
-Output (results/tables under the output root): seed_average.csv, seed_average_methods.csv.
+Output (results/tables under the output root): seed_average.csv, seed_average_methods.csv. With
+--first-id EN, the temperature-scaled seed averages are logged as experiments EN, EN+1, ... (for each
+experiment in the order given: probability, then log-probability averaging; DECISIONS #47).
 """
 import argparse
 
@@ -20,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 from src.data import add_next_event_target, load_train
-from src.ensemble import KEYS, METHODS, TABLES, average_seeds, evaluate, load_member
+from src.ensemble import KEYS, METHODS, TABLES, average_seeds, evaluate, load_member, log_combination, next_id
 from src.evaluation import paired_delta
 from src.experiment_log import load_run
 from src.validation import cutoff_examples, load_splits
@@ -29,6 +31,7 @@ from src.validation import cutoff_examples, load_splits
 def main():
     ap = argparse.ArgumentParser(description="Seed-averaged predictions vs the single-seed mean.")
     ap.add_argument("exp_ids", nargs="+")
+    ap.add_argument("--first-id", help="log the temperature-scaled seed averages as experiments, from this id on")
     args = ap.parse_args()
     train = add_next_event_target(load_train())
     examples = cutoff_examples(train, load_splits())
@@ -50,6 +53,14 @@ def main():
                              "single-seed mean": np.mean(list(single.values())), "seed average": np.mean(list(avg[method].values())),
                              "Δ": d["delta"], "Δ std": d["delta_std"], "folds agreeing": f"{d['same_sign_folds']}/{d['n_folds']}",
                              **{f"Δ fold {k}": v for k, v in d["per_fold"].items()}})
+                if args.first_id and scaled:
+                    model = load_run(exp_id)["model"]
+                    log_combination(next_id(args.first_id, sum(r["temperature-scaled"] for r in rows) - 1), "seed average",
+                                    f"{model} {exp_id}, its {len(per_seed)} seeds temperature-scaled, then {method} averaging",
+                                    {"exp": exp_id, "seeds": sorted(per_seed), "temperature": True, "averaging": method},
+                                    avg[method], f"Δ vs the single-seed mean {d['delta']:+.4f} ± {d['delta_std']:.4f} "
+                                    f"({d['same_sign_folds']}/{d['n_folds']} folds); table seed_average.csv",
+                                    {"single_seed_mean_per_fold": single, "paired_delta_vs_single_seed_mean": d})
             d = paired_delta(avg["probability"], avg["log-probability"])
             versus.append({"exp": exp_id, "temperature-scaled": scaled, "Δ log-probability - probability": d["delta"],
                            "Δ std": d["delta_std"], "folds where log-probability is better": sum(v < 0 for v in d["per_fold"].values()),

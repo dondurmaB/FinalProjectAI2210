@@ -6,9 +6,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 STAGES=(checksums tests eda validation lightgbm lgbm_search lgbm_tuning lgbm_predictions
-        gru_search gru_final gru_ablations transformer_search transformer_final transformer_ablations
-        generator generation_eval error_analysis seed_average ensemble report_tables
-        test_predictions test_score)
+        gru_search gru_final gru_ablations generator transformer_search transformer_final transformer_ablations
+        transformer_search2 transformer_final2 generation_eval generation_stress error_analysis
+        seed_average ensemble ensemble_check test_predictions test_score report_tables)
+# On the cluster the full run is a chain of jobs (python3 jobs/run_all_chain.py), CPU stages on ws-ia and
+# GPU stages on gpu; each stage reads only what earlier stages saved.
 
 run_notebook() {  # executed copies go to $EVENTFLOW_OUTPUT_DIR/notebooks if set (cluster), else in place
     if [ -n "${EVENTFLOW_OUTPUT_DIR:-}" ]; then
@@ -50,17 +52,24 @@ stage_transformer_final() {  # E113, 5 folds x 3 seeds (~1.3 GPU-hours); saves i
 stage_transformer_ablations() {  # E114-E119 (~2.5 GPU-hours)
     python -m src.train_seq --config configs/transformer.yaml $(printf -- '--run E%03d ' $(seq 114 119))
 }
+stage_transformer_search2() {  # second round, DECISIONS #46 (E122-E145, fold 0)
+    python -m src.train_seq --config configs/transformer_round2.yaml $(for i in $(seq 0 23); do printf -- '--trial %d ' "$i"; done)
+}
+stage_transformer_final2() { python -m src.train_seq --config configs/transformer_round2.yaml --run E146 --save-models; }
 stage_generator() { python -m src.train_seq --config configs/generator.yaml --run E120 --run E121; }  # fold 0, saved
 stage_generation_eval() { python -m src.generate --fold 0 --run E120 --run E121 --sweep E120; }
+stage_generation_stress() { python -m src.generate --fold 0 --stress E120; }  # 100-event rollouts (GENERATION_NOTES.md)
 stage_error_analysis() { run_notebook 06_error_analysis; }  # needs E082's and E056's predictions
-stage_seed_average() { python -m src.seed_average E082 E113; }
+stage_seed_average() { python -m src.seed_average E082 E113 --first-id E147; }  # logs E147-E150
 stage_ensemble() {  # per-seed members, then seed-averaged members (DECISIONS #44)
-    python -m src.ensemble --member LightGBM=E056 --member GRU=E082:T --member Transformer=E113:T
-    python -m src.ensemble --member LightGBM=E056 --member GRU=E082:T:logavg --member Transformer=E113:T:logavg --tag seedavg
+    python -m src.ensemble --member LightGBM=E056 --member GRU=E082:T --member Transformer=E113:T --first-id E151
+    python -m src.ensemble --member LightGBM=E056 --member GRU=E082:T:logavg --member Transformer=E113:T:logavg \
+        --tag seedavg --first-id E159  # logs E151-E166
 }
-stage_report_tables() { python -m src.report_tables; }
+stage_ensemble_check() { python -m src.ensemble_check; }  # temperatures and weights on separate inner halves; E167-E168
 stage_test_predictions() { python -m src.predict_test; }  # saved fold models -> test predictions; reads no labels
 stage_test_score() { python -m src.test_score; }  # the only stage that reads the test labels, once
+stage_report_tables() { python -m src.report_tables; }  # last: tables and figures from everything above
 
 if [ $# -eq 0 ]; then set -- "${STAGES[@]}"; fi
 for stage in "$@"; do

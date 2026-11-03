@@ -23,7 +23,8 @@ log-probabilities) of its seeds, each temperature-scaled first if ":T", averaged
 weights, on the cutoffs and on the inner rows alike.
 
 Output (results/tables under the output root): ensemble.csv, ensemble_weights.csv (with --tag X:
-ensemble_X.csv, ensemble_weights_X.csv).
+ensemble_X.csv, ensemble_weights_X.csv). With --first-id EN, every combination (not the single members)
+is also logged as an experiment, EN, EN+1, ... in the order of the table (DECISIONS #47).
 """
 import argparse
 import itertools
@@ -35,7 +36,7 @@ from scipy.optimize import minimize
 from src.calibration import apply_temperature
 from src.data import OUTPUT_ROOT, add_next_event_target, load_train
 from src.evaluation import paired_delta, score_cutoff_predictions
-from src.experiment_log import load_run
+from src.experiment_log import load_run, log_experiment
 from src.features import EVENTS
 from src.validation import cutoff_examples, load_splits
 
@@ -44,6 +45,23 @@ TABLES = OUTPUT_ROOT / "results" / "tables"
 KEYS = ["sequence_id", "prefix_len"]
 METHODS = ("probability", "log-probability")
 EPS = 1e-15
+VALIDATION = ("5-fold GroupKFold (seed 2210), folds [0, 1, 2, 3, 4]; the members' frozen-cutoff predictions "
+              "(data/splits/folds_cutoffs.csv); weights and temperatures fitted on each fold's inner-validation "
+              "predictions only (inner 10% of training-fold systems, prefix 90-220)")
+
+
+def next_id(exp_id: str, i: int) -> str:
+    return f"E{int(exp_id[1:]) + i:03d}"
+
+
+def log_combination(exp_id: str, model: str, features: str, hyperparameters: dict, per_fold: dict, notes: str,
+                    details: dict) -> None:
+    """Log a combination of saved predictions (seed average, ensemble) like any cross-validated model."""
+    v = list(per_fold.values())
+    log_experiment({"exp_id": exp_id, "model": model, "features": features, "validation": VALIDATION,
+                    "hyperparameters": hyperparameters, "val_logloss": "", "val_logloss_testlike": float(np.mean(v)),
+                    "val_testlike_std": float(np.std(v, ddof=1)), "test_logloss": "", "notes": notes},
+                   details={"cutoff_per_fold": per_fold, **details})
 
 
 def combine(probas: list, w, method: str) -> np.ndarray:
@@ -153,6 +171,7 @@ def main():
     ap.add_argument("--member", action="append", required=True,
                     help="NAME=EXP_ID[:T][:avg|:logavg] (T: temperature-scaled; avg/logavg: seeds averaged)")
     ap.add_argument("--tag", default="", help="suffix of the output tables")
+    ap.add_argument("--first-id", help="log each combination as an experiment, from this id on (e.g. E151)")
     args = ap.parse_args()
     spec = {}
     for m in args.member:
@@ -181,6 +200,8 @@ def main():
         diff = max(abs(singles[n][k] - logged[str(k)]) for k in singles[n])
         print(f"{n}: CV {np.mean(list(singles[n].values())):.4f}, max |difference| from the logged per-fold scores {diff:.1e}")
     best = min(singles, key=lambda n: np.mean(list(singles[n].values())))
+    describe = lambda n: f"{n} {spec[n][0]}" + (" temperature-scaled" if spec[n][1] else "") + \
+        (f", seeds averaged ({spec[n][2]})" if spec[n][2] else ", per seed")
     rows, all_weights = [], []
     for n, per_fold in singles.items():
         rows.append({"members": n, "method": "single", "per_fold": per_fold})
@@ -190,6 +211,16 @@ def main():
                 per_fold, weights = evaluate(names, members, examples, method)
                 rows.append({"members": " + ".join(names), "method": method, "per_fold": per_fold})
                 all_weights += [{"members": " + ".join(names), "method": method, **w} for w in weights]
+                if args.first_id:
+                    d = paired_delta(singles[best], per_fold)
+                    log_combination(next_id(args.first_id, len(rows) - len(singles) - 1), "ensemble",
+                                    " + ".join(describe(n) for n in names),
+                                    {"members": {n: spec[n][0] for n in names}, "member_temperature": {n: spec[n][1] for n in names},
+                                     "seed_averaging": {n: spec[n][2] for n in names}, "combination": method,
+                                     "weights": "convex, per fold (and per seed for per-seed members), fitted on inner validation"},
+                                    per_fold, f"Δ vs {best} alone {d['delta']:+.4f} ± {d['delta_std']:.4f} "
+                                    f"({d['same_sign_folds']}/{d['n_folds']} folds); table {'ensemble' + (f'_{args.tag}' if args.tag else '')}.csv",
+                                    {"paired_delta_vs_best_single": {"reference": best, **d}, "weights": weights})
                 print(f"{' + '.join(names)}, {method}: {np.mean(list(per_fold.values())):.4f}", flush=True)
     table = []
     for row in rows:

@@ -75,7 +75,7 @@ The outputs are copied back and committed on the laptop:
 ```bash
 git push origin <branch>                                              # laptop
 ssh mbzuai-hpc "cd ~/FinalProjectAI2210 && git pull --ff-only && sbatch jobs/<job>.sbatch"
-rsync -a mbzuai-hpc:FinalProjectAI2210/outputs/ ./                    # results back, then commit them
+rsync -a --exclude models/ --exclude results/predictions/ --exclude .test_scored mbzuai-hpc:FinalProjectAI2210/outputs/ ./  # results back, then commit them
 ```
 
 Without `EVENTFLOW_OUTPUT_DIR` (e.g. a local `./run_all.sh`), outputs are written into the repo directly.

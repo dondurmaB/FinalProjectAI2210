@@ -7,6 +7,5 @@ families:
   Transformer: {exp: E113, temperature: true}  # until the second-round Transformer search names a new final
 # How seeds, and then folds, are combined: probability | log-probability (DECISIONS #44).
 averaging: log-probability
-# The final ensemble, the owner's choice, e.g. {members: [LightGBM, GRU], method: log-probability}.
-# Until both are set, the test_predictions stage stops.
-ensemble: null
+# The final ensemble (DECISIONS #47; the second-round Transformer joins only under the rule of #46).
+ensemble: {members: [LightGBM, GRU], method: log-probability}  # DECISIONS #47
