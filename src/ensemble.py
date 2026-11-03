@@ -201,7 +201,7 @@ def main():
         print(f"{n}: CV {np.mean(list(singles[n].values())):.4f}, max |difference| from the logged per-fold scores {diff:.1e}")
     best = min(singles, key=lambda n: np.mean(list(singles[n].values())))
     describe = lambda n: f"{n} {spec[n][0]}" + (" temperature-scaled" if spec[n][1] else "") + \
-        (f", seeds averaged ({spec[n][2]})" if spec[n][2] else ", per seed")
+        (f", seeds averaged ({spec[n][2]})" if spec[n][2] else ", per seed" if list(members[n]) != [None] else "")
     rows, all_weights = [], []
     for n, per_fold in singles.items():
         rows.append({"members": n, "method": "single", "per_fold": per_fold})
@@ -214,7 +214,7 @@ def main():
                 if args.first_id:
                     d = paired_delta(singles[best], per_fold)
                     log_combination(next_id(args.first_id, len(rows) - len(singles) - 1), "ensemble",
-                                    " + ".join(describe(n) for n in names),
+                                    " + ".join(describe(n) for n in names) + f"; {method} averaging",
                                     {"members": {n: spec[n][0] for n in names}, "member_temperature": {n: spec[n][1] for n in names},
                                      "seed_averaging": {n: spec[n][2] for n in names}, "combination": method,
                                      "weights": "convex, per fold (and per seed for per-seed members), fitted on inner validation"},
