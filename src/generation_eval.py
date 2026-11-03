@@ -39,6 +39,8 @@ N_EVENTS = len(EVENTS)
 HORIZON = 30
 N_ROLLOUTS = 10
 BLOCKS = {"1-10": (0, 10), "11-20": (10, 20), "21-30": (20, 30), "1-30": (0, 30)}
+STRESS_HORIZON = 100  # the stress test (GENERATION_NOTES.md): 100-event rollouts, 10-event blocks
+STRESS_BLOCKS = {f"{lo + 1}-{lo + 10}": (lo, lo + 10) for lo in range(0, STRESS_HORIZON, 10)} | {"1-100": (0, STRESS_HORIZON)}
 DISTINCT_N = (1, 2, 3, 4)
 VERBATIM_N = (5, 10)
 BURST_QUANTILE = 0.2
@@ -208,13 +210,17 @@ def burst_lengths(log_gaps: np.ndarray, threshold: float) -> np.ndarray:
     return ends[1] - starts[1]  # row-major order pairs each start with its end
 
 
+def full_block(blocks: dict) -> str:
+    return max(blocks, key=lambda b: blocks[b][1] - blocks[b][0])
+
+
 def diagnostics(gen: Continuations, ref: Continuations, index: NgramIndex, burst_threshold: float,
-                top_events) -> dict:
+                top_events, blocks: dict = BLOCKS) -> dict:
     """Every diagnostic of `gen`, as {(metric, block): value}. Distances are against `ref` (real
     continuations); distinct-n, verbatim shares, longest match and burst means describe `gen` alone.
     Gaps are compared on the recorded, clipped scale."""
-    gen, ref, out = gen.clipped(), ref.clipped(), {}
-    for block, (lo, hi) in BLOCKS.items():
+    gen, ref, out, full = gen.clipped(), ref.clipped(), {}, full_block(blocks)
+    for block, (lo, hi) in blocks.items():
         counts = {n: (ngram_counts(gen, n, lo, hi), ngram_counts(ref, n, lo, hi)) for n in (1, 2, 3)}
         out["js_marginal", block] = js_divergence(*counts[1])
         out["js_bigram", block] = js_divergence(*counts[2])
@@ -231,11 +237,46 @@ def diagnostics(gen: Continuations, ref: Continuations, index: NgramIndex, burst
         out["mean_burst_length", block] = float(bg.mean()) if len(bg) else 0.0
         out["short_gap_share", block] = float((gen.log_gaps[:, lo:hi] < burst_threshold).mean())
     match = longest_match(gen, index)
-    out["longest_match_mean", "1-30"], out["longest_match_max", "1-30"] = float(match.mean()), float(match.max())
+    out["longest_match_mean", full], out["longest_match_max", full] = float(match.mean()), float(match.max())
     for e in top_events:
         g, r = gen.log_gaps[gen.events == e], ref.log_gaps[ref.events == e]
-        out[f"w1_log_gap[{EVENTS[e]}]", "1-30"] = wasserstein_distance(g, r) if len(g) and len(r) else np.nan
+        out[f"w1_log_gap[{EVENTS[e]}]", full] = wasserstein_distance(g, r) if len(g) and len(r) else np.nan
     return out
+
+
+def longest_periodic(events: np.ndarray, period: int) -> np.ndarray:
+    """Per row, the length of the longest stretch with events[t] == events[t - period] throughout, counted
+    with its first period events (period 1: the longest run of one event; 2: e.g. ABABAB...)."""
+    same = events[:, period:] == events[:, :-period]
+    padded = np.pad(same.astype(np.int8), ((0, 0), (1, 1)))
+    edges = np.diff(padded, axis=1)
+    best = np.zeros(len(events), dtype=int)
+    rows_s, starts = np.nonzero(edges == 1)
+    _, ends = np.nonzero(edges == -1)
+    np.maximum.at(best, rows_s, ends - starts)
+    return np.where(best > 0, best + period, 1)
+
+
+def stress_extras(c: Continuations, burst_threshold: float) -> dict:
+    """Per-continuation failure-mode statistics (loops, runs, bursts, gaps at the clip bounds), as means,
+    95th percentiles and shares, on the clipped gap scale."""
+    c = c.clipped()
+    run = longest_periodic(c.events, 1)
+    loop = np.max([longest_periodic(c.events, p) for p in (2, 3, 4)], axis=0)
+    bursts = [burst_lengths(g[None, :], burst_threshold) for g in c.log_gaps]
+    max_burst = np.array([b.max() if len(b) else 0 for b in bursts])
+    lo, hi = np.log(GAP_BOUNDS)
+    return {"longest same-event run, mean": run.mean(), "longest same-event run, p95": np.quantile(run, 0.95),
+            "share with a same-event run >= 10": (run >= 10).mean(),
+            "longest period-2..4 loop, mean": loop.mean(), "longest period-2..4 loop, p95": np.quantile(loop, 0.95),
+            "share with a period-2..4 loop >= 12": (loop >= 12).mean(),
+            "longest burst, mean": max_burst.mean(), "longest burst, p95": np.quantile(max_burst, 0.95),
+            "share of gaps at the lower bound 0.05": (c.log_gaps <= lo + 1e-6).mean(),
+            "share of gaps at the upper bound 7.5": (c.log_gaps >= hi - 1e-6).mean()}
+
+
+def event_shares(c: Continuations, lo: int, hi: int) -> np.ndarray:
+    return np.bincount(c.events[:, lo:hi].ravel(), minlength=N_EVENTS) / c.events[:, lo:hi].size
 
 
 # --- Weak reference ---
@@ -278,7 +319,7 @@ def summarise(rollouts: list) -> pd.DataFrame:
 
 
 def score_sampler(sample, real: Continuations, a: np.ndarray, b: np.ndarray, index, threshold, top_events,
-                  n_rollouts: int = N_ROLLOUTS, seed: int = SEED + 2):
+                  n_rollouts: int = N_ROLLOUTS, seed: int = SEED + 2, blocks: dict = BLOCKS):
     """Score a sampler the way PLAN §6 scores the generator. sample(rows, rng) -> (events, log_gaps) for
     the prefixes `rows` of `real`. Returns (per-metric mean/std over rollouts, duplicate rate per block)."""
     rng = np.random.default_rng(seed)
@@ -290,8 +331,8 @@ def score_sampler(sample, real: Continuations, a: np.ndarray, b: np.ndarray, ind
     per_rollout = []
     for r in range(n_rollouts):
         pick = np.flatnonzero(in_b)[r::n_rollouts]  # rollout r of every half-B prefix
-        per_rollout.append(diagnostics(gen.take(pick), ref_a, index, threshold, top_events))
-    dup = {block: duplicate_rate(gen, lo, hi) for block, (lo, hi) in BLOCKS.items()}
+        per_rollout.append(diagnostics(gen.take(pick), ref_a, index, threshold, top_events, blocks))
+    dup = {block: duplicate_rate(gen, lo, hi) for block, (lo, hi) in blocks.items()}
     return summarise(per_rollout), dup
 
 
@@ -307,35 +348,39 @@ class FoldSetup:
     index: "NgramIndex"
     threshold: float
     top_events: np.ndarray
+    horizon: int = HORIZON
+    blocks: dict = None
 
     def score(self, sample, n_rollouts: int = N_ROLLOUTS, seed: int = SEED + 2):
         """score_sampler on this fold's prefixes (see there)."""
         return score_sampler(sample, self.real, self.a, self.b, self.index, self.threshold, self.top_events,
-                             n_rollouts, seed)
+                             n_rollouts, seed, self.blocks or BLOCKS)
 
 
-def fold_setup(data, train_idx: np.ndarray, val_idx: np.ndarray, seed: int = SEED) -> FoldSetup:
+def fold_setup(data, train_idx: np.ndarray, val_idx: np.ndarray, seed: int = SEED, horizon: int = HORIZON,
+               blocks: dict = BLOCKS) -> FoldSetup:
     events = event_codes(data)
     tr_ev, tr_gap, tr_len = events[train_idx], data.log_gap[train_idx], data.lengths[train_idx]
     valid = np.arange(events.shape[1])[None, :] < tr_len[:, None]
-    prefix = evaluation_prefixes(data.lengths[val_idx], seed=seed)
+    prefix = evaluation_prefixes(data.lengths[val_idx], horizon=horizon, seed=seed)
     a, b = halves(len(val_idx), seed=seed + 1)
-    return FoldSetup(events=events, prefix=prefix, real=real_continuations(events, data.log_gap, val_idx, prefix),
+    return FoldSetup(events=events, prefix=prefix, real=real_continuations(events, data.log_gap, val_idx, prefix, horizon),
+                     horizon=horizon, blocks=blocks,
                      a=a, b=b, index=NgramIndex(tr_ev, tr_len),
                      threshold=float(np.quantile(tr_gap[:, 1:][valid[:, 1:]], BURST_QUANTILE)),
                      top_events=np.argsort(-np.bincount(tr_ev[valid], minlength=N_EVENTS))[:N_TOP_EVENTS])
 
 
 def reference_table(data, train_idx: np.ndarray, val_idx: np.ndarray, n_rollouts: int = N_ROLLOUTS,
-                    seed: int = SEED) -> pd.DataFrame:
+                    seed: int = SEED, horizon: int = HORIZON, blocks: dict = BLOCKS) -> pd.DataFrame:
     """Both references on one fold: real vs real (B against A) and the transition sampler (one rollout
     per B prefix against A, mean ± std over rollouts). For the absolute metrics (distinct-n, verbatim
     shares, longest match, burst means) the real column is half B's own value: the natural level."""
-    fs = fold_setup(data, train_idx, val_idx, seed)
+    fs = fold_setup(data, train_idx, val_idx, seed, horizon, blocks)
     real = fs.real
-    floor = diagnostics(real.take(fs.b), real.take(fs.a), fs.index, fs.threshold, fs.top_events)
+    floor = diagnostics(real.take(fs.b), real.take(fs.a), fs.index, fs.threshold, fs.top_events, blocks)
     sampler = TransitionSampler().fit(fs.events[train_idx], data.log_gap[train_idx], data.lengths[train_idx])
-    weak, dup = fs.score(lambda rows, rng: sampler.sample(real.prev[rows], HORIZON, rng), n_rollouts, seed + 2)
+    weak, dup = fs.score(lambda rows, rng: sampler.sample(real.prev[rows], horizon, rng), n_rollouts, seed + 2)
     table = pd.DataFrame({"real B vs A": pd.Series(floor), "transition sampler": weak["mean"], "transition sampler std": weak["std"]})
     for block, value in dup.items():
         table.loc[("duplicate_rate", block), "transition sampler"] = value

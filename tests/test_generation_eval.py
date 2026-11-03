@@ -107,3 +107,24 @@ def test_transition_sampler_follows_the_chain():
     np.testing.assert_array_equal(ev[1], [0, 1] * 4)
     assert (lg[ev == 1] == 1).all() and (lg[ev == 0] == 2).all()  # gap drawn from that event's gaps
     assert set(BLOCKS) == {"1-10", "11-20", "21-30", "1-30"}
+
+
+def test_longest_periodic_stretches():
+    from src.generation_eval import longest_periodic
+    ev = np.array([[1, 1, 1, 2, 3, 4, 5, 6],     # run of 3
+                   [1, 2, 1, 2, 1, 2, 7, 8],     # ABABAB: 6
+                   [1, 2, 3, 4, 5, 6, 7, 8]])
+    assert list(longest_periodic(ev, 1)) == [3, 1, 1]
+    assert list(longest_periodic(ev, 2)) == [3, 6, 1]
+
+
+def test_stress_blocks_score_a_100_event_horizon():
+    from src.generation_eval import STRESS_BLOCKS, Continuations, NgramIndex, diagnostics, stress_extras
+    rng = np.random.default_rng(0)
+    ev, gaps = rng.integers(0, 14, (40, 100)), rng.normal(0, 1, (40, 100))
+    c = Continuations(rng.integers(0, 14, 40), ev, gaps, np.arange(40))
+    out = diagnostics(c.take(np.arange(20)), c.take(np.arange(20, 40)), NgramIndex(ev, np.full(40, 100)), -1.0,
+                      [0, 1], STRESS_BLOCKS)
+    assert ("js_marginal", "91-100") in out and ("longest_match_mean", "1-100") in out and ("verbatim_10gram", "41-50") in out
+    extras = stress_extras(c, -1.0)
+    assert 0 <= extras["share of gaps at the lower bound 0.05"] <= 1 and extras["longest same-event run, mean"] >= 1

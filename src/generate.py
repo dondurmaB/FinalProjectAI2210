@@ -11,8 +11,14 @@ test checks that this gives exactly the predictions of a full pass over prefix +
         # every diagnostic for each generator at temperature 1 next to both references; the --sweep runs
         # also at the event temperatures of SWEEP; 5 example continuations; the event heads vs E088
 
+    python -m src.generate --fold 0 --stress E120
+        # stress test: 100-event rollouts after prefixes of the fold's systems with >= 100 events left,
+        # every diagnostic per 10-event block next to both references, plus failure-mode statistics
+
 Outputs (results/tables under the output root): generation_diagnostics_fold{k}.csv,
-generation_examples_fold{k}.md, generator_event_head_fold{k}.csv.
+generation_examples_fold{k}.md, generator_event_head_fold{k}.csv; with --stress,
+generation_stress_fold{k}.csv, generation_stress_extras_fold{k}.csv, generation_stress_events_fold{k}.csv
+and generation_stress_examples_fold{k}.md (read in GENERATION_NOTES.md).
 """
 import argparse
 
@@ -24,10 +30,11 @@ from torch.nn import functional as F
 from src.data import OUTPUT_ROOT, load_train
 from src.experiment_log import load_run
 from src.features import EVENTS
-from src.generation_eval import HORIZON, N_ROLLOUTS, fold_indices, fold_setup, reference_table
+from src.generation_eval import (HORIZON, N_ROLLOUTS, STRESS_BLOCKS, STRESS_HORIZON, Continuations, TransitionSampler,
+                                 event_shares, fold_indices, fold_setup, reference_table, stress_extras)
 from src.models.generator import GeneratorGRU
 from src.seq_data import Z_CLIP, build_sequence_data
-from src.validation import SEED
+from src.validation import MIN_PREFIX, SEED
 
 MODEL_DIR = OUTPUT_ROOT / "models"
 TABLES = OUTPUT_ROOT / "results" / "tables"
@@ -129,15 +136,66 @@ def examples_markdown(fs, val_idx, data, generated: dict, label: str, seed: int 
     return "\n".join(out)
 
 
+def stress_test(exp_id: str, fold: int, data, train_idx, val_idx) -> None:
+    """100-event rollouts (temperature 1, N_ROLLOUTS per prefix) after one test-like prefix of every held-out
+    system with at least STRESS_HORIZON events after it, scored per 10-event block like the 30-event
+    evaluation, next to both references; plus failure-mode statistics and event shares."""
+    keep = val_idx[data.lengths[val_idx] - STRESS_HORIZON >= MIN_PREFIX]
+    fs = fold_setup(data, train_idx, keep, horizon=STRESS_HORIZON, blocks=STRESS_BLOCKS)
+    table = reference_table(data, train_idx, keep, horizon=STRESS_HORIZON, blocks=STRESS_BLOCKS)
+    model, stats = load_generator(exp_id, fold)
+    ev, lg = sample_continuations(model, stats, data, keep, fs.prefix, horizon=STRESS_HORIZON, seed=SEED + 2)
+    rows = np.repeat(np.arange(len(keep)), N_ROLLOUTS)
+    summary, dup = fs.score(lambda r, rng: (ev, lg))
+    name = f"{exp_id} T=1"
+    table[name], table[name + " std"] = summary["mean"], summary["std"]
+    for block, value in dup.items():
+        table.loc[("duplicate_rate", block), name] = value
+    table.attrs.update(n_systems=len(keep))
+    table.to_csv(TABLES / f"generation_stress_fold{fold}.csv")
+
+    sampler = TransitionSampler().fit(fs.events[train_idx], data.log_gap[train_idx], data.lengths[train_idx])
+    sev, slg = sampler.sample(fs.real.prev[rows], STRESS_HORIZON, np.random.default_rng(SEED + 2))
+    conts = {"real": fs.real, name: Continuations(fs.real.prev[rows], ev, lg, rows),
+             "transition sampler": Continuations(fs.real.prev[rows], sev, slg, rows)}
+    extras = pd.DataFrame({k: stress_extras(c, fs.threshold) for k, c in conts.items()})
+    extras.to_csv(TABLES / f"generation_stress_extras_fold{fold}.csv")
+    shares = {}
+    for k, c in conts.items():
+        for part, (lo, hi) in {"1-10": (0, 10), "1-50": (0, 50), "51-100": (50, 100)}.items():
+            shares[f"{k} {part}"] = event_shares(c, lo, hi)
+    events = pd.DataFrame(shares, index=EVENTS).sort_values("real 1-50", ascending=False)
+    events.to_csv(TABLES / f"generation_stress_events_fold{fold}.csv")
+    show = lambda e, g: " ".join(f"{SHORT[EVENTS[x]]}({np.exp(y):.2f})" for x, y in zip(e, g))
+    picks = np.sort(np.random.default_rng(SEED).choice(len(keep), N_EXAMPLES, replace=False))
+    text = [f"# 100-event continuations, fold {fold}, {exp_id} at temperature 1\n",
+            "Event (gap before it). Prefixes drawn at random, not selected.\n"]
+    for i in picks:
+        text += [f"## System {data.ids[keep[i]]}, prefix {fs.prefix[i]}\n", "```", "real:        " + show(fs.real.events[i], fs.real.log_gaps[i])]
+        text += [f"generated {r + 1}: " + show(ev[i * N_ROLLOUTS + r], lg[i * N_ROLLOUTS + r]) for r in range(2)] + ["```", ""]
+    (TABLES / f"generation_stress_examples_fold{fold}.md").write_text("\n".join(text))
+    with pd.option_context("display.width", 250, "display.max_rows", 400, "display.max_columns", 20,
+                           "display.float_format", "{:.4f}".format):
+        print(f"{len(keep)} systems with >= {STRESS_HORIZON} events after a test-like prefix")
+        print(table[[c for c in table.columns if not c.endswith("std")]])
+        print(extras)
+        print(events)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Roll out generators on a fold's held-out prefixes and score them.")
     ap.add_argument("--fold", type=int, default=0)
-    ap.add_argument("--run", action="append", required=True, help="generator run id (repeatable)")
+    ap.add_argument("--run", action="append", default=[], help="generator run id (repeatable)")
     ap.add_argument("--sweep", action="append", default=[], help="run id to also sample at the SWEEP temperatures")
+    ap.add_argument("--stress", help="generator run id for the 100-event stress test")
     args = ap.parse_args()
     TABLES.mkdir(parents=True, exist_ok=True)
     data = build_sequence_data(load_train())
     train_idx, val_idx = fold_indices(data, args.fold)
+    if args.stress:
+        stress_test(args.stress, args.fold, data, train_idx, val_idx)
+    if not args.run:
+        return
     fs = fold_setup(data, train_idx, val_idx)
     table = reference_table(data, train_idx, val_idx)
     for exp_id in args.run:
