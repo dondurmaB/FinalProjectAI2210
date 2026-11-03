@@ -2,6 +2,8 @@
 
     python -m src.ensemble --member LightGBM=E056 --member GRU=E082:T --member Transformer=E113:T
         # ":T" = the member is temperature-scaled (its per-fold, per-seed temperature, as reported)
+    python -m src.ensemble --member LightGBM=E056 --member GRU=E082:T:avg --tag seedavg
+        # ":avg" = the member's seeds averaged into one prediction per fold (src/seed_average.py)
 
 For each combination of two or more members and each way of combining (DECISIONS #42):
 * probability averaging: p = sum_m w_m p_m;
@@ -15,7 +17,11 @@ of the others (LightGBM has one fit, used with every seed); each seed is scored 
 the per-fold score is the mean over seeds. Single members are scored the same way, so they reproduce
 their logged CV. Every ensemble is compared fold by fold with the best single member.
 
-Output (results/tables under the output root): ensemble.csv, ensemble_weights.csv.
+A seed-averaged member (":avg") is one prediction per fold: the probabilities of its seeds, each
+temperature-scaled first if ":T", averaged per row, on the cutoffs and on the inner rows alike.
+
+Output (results/tables under the output root): ensemble.csv, ensemble_weights.csv (with --tag X:
+ensemble_X.csv, ensemble_weights_X.csv).
 """
 import argparse
 import itertools
@@ -65,10 +71,10 @@ def fit_weights(probas: list, y: np.ndarray, method: str) -> np.ndarray:
     return w / w.sum()
 
 
-def load_member(exp_id: str, scaled: bool, examples: pd.DataFrame, targets: pd.DataFrame) -> dict:
+def load_member(exp_id: str, scaled: bool, examples: pd.DataFrame, targets: pd.DataFrame, average: bool = False) -> dict:
     """{seed: (cutoff frame, inner frame)}, each with KEYS, fold, target, y (code) and the 14 probabilities,
-    sorted by fold and KEYS. LightGBM's single fit comes back under seed None. `targets`: the next event
-    of every (sequence_id, prefix_len) of the training data."""
+    sorted by fold and KEYS. LightGBM's single fit comes back under seed None, and so does the seed
+    average (average=True). `targets`: the next event of every (sequence_id, prefix_len) of the training data."""
     code = {e: i for i, e in enumerate(EVENTS)}
     cut = pd.read_parquet(PRED_DIR / f"{exp_id}.parquet").drop(columns=["fold"], errors="ignore")
     inner = pd.read_parquet(PRED_DIR / f"{exp_id}_inner.parquet")
@@ -90,7 +96,17 @@ def load_member(exp_id: str, scaled: bool, examples: pd.DataFrame, targets: pd.D
             f = f.assign(**{e: p[:, i] for i, e in enumerate(EVENTS)}, y=f["target"].map(code).to_numpy())
             pair.append(f.sort_values(["fold"] + KEYS).reset_index(drop=True))
         out[None if seed is None else int(seed)] = tuple(pair)
-    return out
+    return {None: average_seeds(list(out.values()))} if average else out
+
+
+def average_seeds(per_seed: list) -> tuple:
+    """(cutoff frame, inner frame) whose probabilities are the mean over the seeds' frames."""
+    pair = []
+    for frames in zip(*per_seed):
+        assert aligned(list(frames)), "seeds predict different rows"
+        p = np.mean([f[EVENTS].to_numpy() for f in frames], axis=0)
+        pair.append(frames[0].drop(columns=["seed", "temperature"], errors="ignore").assign(**{e: p[:, i] for i, e in enumerate(EVENTS)}))
+    return tuple(pair)
 
 
 def aligned(frames: list) -> bool:
@@ -125,25 +141,32 @@ def evaluate(names: tuple, members: dict, examples: pd.DataFrame, method: str | 
 
 def main():
     ap = argparse.ArgumentParser(description="Ensembles of the final models, weights fitted on inner validation.")
-    ap.add_argument("--member", action="append", required=True, help="NAME=EXP_ID, or NAME=EXP_ID:T if temperature-scaled")
+    ap.add_argument("--member", action="append", required=True,
+                    help="NAME=EXP_ID[:T][:avg] (T: temperature-scaled; avg: seeds averaged)")
+    ap.add_argument("--tag", default="", help="suffix of the output tables")
     args = ap.parse_args()
     spec = {}
     for m in args.member:
         name, rest = m.split("=")
-        exp_id, _, flag = rest.partition(":")
-        spec[name] = (exp_id, flag == "T")
+        exp_id, *flags = rest.split(":")
+        assert set(flags) <= {"T", "avg"}, f"unknown flags in {m}"
+        spec[name] = (exp_id, "T" in flags, "avg" in flags)
 
     train = add_next_event_target(load_train())
     examples = cutoff_examples(train, load_splits())
     targets = train.assign(prefix_len=train["event_index"] + 1)[KEYS + ["target"]]
     del train
     members = {}
-    for name, (exp_id, scaled) in spec.items():
-        members[name] = load_member(exp_id, scaled, examples, targets)
-        print(f"{name} ({exp_id}{', temperature-scaled' if scaled else ''}): seeds {list(members[name])}", flush=True)
+    for name, (exp_id, scaled, average) in spec.items():
+        members[name] = load_member(exp_id, scaled, examples, targets, average)
+        print(f"{name} ({exp_id}{', temperature-scaled' if scaled else ''}{', seeds averaged' if average else ''}): "
+              f"seeds {list(members[name])}", flush=True)
 
     singles = {n: evaluate((n,), members, examples, None)[0] for n in members}
-    for n, (exp_id, scaled) in spec.items():  # single members must reproduce their logged scores
+    for n, (exp_id, scaled, average) in spec.items():  # single members must reproduce their logged scores
+        if average:
+            print(f"{n}: CV {np.mean(list(singles[n].values())):.4f} (seed average, not logged)")
+            continue
         logged = load_run(exp_id)["details"]["calibrated_per_fold" if scaled else "cutoff_per_fold"]
         diff = max(abs(singles[n][k] - logged[str(k)]) for k in singles[n])
         print(f"{n}: CV {np.mean(list(singles[n].values())):.4f}, max |difference| from the logged per-fold scores {diff:.1e}")
@@ -170,8 +193,9 @@ def main():
     table = pd.DataFrame(table)
     weights = pd.DataFrame(all_weights)
     TABLES.mkdir(parents=True, exist_ok=True)
-    table.to_csv(TABLES / "ensemble.csv", index=False)
-    weights.to_csv(TABLES / "ensemble_weights.csv", index=False)
+    suffix = f"_{args.tag}" if args.tag else ""
+    table.to_csv(TABLES / f"ensemble{suffix}.csv", index=False)
+    weights.to_csv(TABLES / f"ensemble_weights{suffix}.csv", index=False)
     with pd.option_context("display.width", 250, "display.max_columns", 30, "display.float_format", "{:.4f}".format):
         print(table)
         print(weights.groupby(["members", "method"]).agg(["mean", "min", "max"]).drop(columns=["seed", "fold"], errors="ignore"))

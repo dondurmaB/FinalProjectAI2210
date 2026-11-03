@@ -2,7 +2,7 @@
 import numpy as np
 import pandas as pd
 
-from src.ensemble import KEYS, combine, evaluate, fit_weights
+from src.ensemble import KEYS, average_seeds, combine, evaluate, fit_weights
 from src.evaluation import score_cutoff_predictions
 from src.features import EVENTS
 
@@ -67,3 +67,18 @@ def test_single_member_reproduces_its_score_and_seeds_pair_up():
     assert per_fold == want
     per_fold, weights = evaluate(("lgbm", "gru"), members, examples, "probability")
     assert len(weights) == 4 and {w["seed"] for w in weights} == {0, 1}  # 2 seeds x 2 folds, LightGBM with each
+
+
+def test_seed_average_is_the_row_mean_and_pairs_with_lightgbm():
+    n = 200
+    keys = pd.DataFrame({"sequence_id": np.repeat(np.arange(n // 4), 4), "prefix_len": np.tile([90, 120, 150, 200], n // 4)})
+    fold = keys["sequence_id"].to_numpy() % 2
+    y, lgbm = probas(n, 1, 0.3)
+    seeds = [probas(n, 20 + s, 0.4)[1] for s in range(3)]
+    gru = {s: (frame(keys, y, p, fold).assign(seed=s, temperature=1.0),) * 2 for s, p in enumerate(seeds)}
+    avg = average_seeds(list(gru.values()))
+    assert np.allclose(avg[0][EVENTS].to_numpy(), np.mean(seeds, axis=0)) and "seed" not in avg[0]
+    members = {"lgbm": {None: (frame(keys, y, lgbm, fold),) * 2}, "gru": {None: avg}}
+    examples = avg[0][KEYS + ["fold", "target"]]
+    _, weights = evaluate(("lgbm", "gru"), members, examples, "log-probability")
+    assert [w["seed"] for w in weights] == [None, None]  # one fit per fold
