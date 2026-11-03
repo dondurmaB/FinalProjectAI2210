@@ -115,6 +115,16 @@ def aligned(frames: list) -> bool:
     return all(f[KEYS + ["fold"]].equals(frames[0][KEYS + ["fold"]]) for f in frames[1:])
 
 
+def fold_weights(inner: list, method: str) -> dict:
+    """{fold: convex weights} fitted on each fold's rows of the members' (aligned) inner-validation frames."""
+    assert aligned(inner), "members predict different rows"
+    out = {}
+    for k in sorted(inner[0]["fold"].unique()):
+        ii = (inner[0]["fold"] == k).to_numpy()
+        out[int(k)] = fit_weights([f.loc[ii, EVENTS].to_numpy() for f in inner], inner[0].loc[ii, "y"].to_numpy(), method)
+    return out
+
+
 def evaluate(names: tuple, members: dict, examples: pd.DataFrame, method: str | None):
     """Per-fold cutoff scores (mean over seeds) of one combination, and its weights per (seed, fold).
     method None = a single member."""
@@ -126,13 +136,10 @@ def evaluate(names: tuple, members: dict, examples: pd.DataFrame, method: str | 
         assert aligned(cut) and aligned(inner), "members predict different rows"
         pred = cut[0][KEYS].copy()
         out = np.zeros((len(pred), len(EVENTS)))
+        w_fold = fold_weights(inner, method) if method is not None else {}
         for k in sorted(cut[0]["fold"].unique()):
             ci = (cut[0]["fold"] == k).to_numpy()
-            ii = (inner[0]["fold"] == k).to_numpy()
-            if method is None:
-                w = np.ones(1)
-            else:
-                w = fit_weights([f.loc[ii, EVENTS].to_numpy() for f in inner], inner[0].loc[ii, "y"].to_numpy(), method)
+            w = w_fold.get(int(k), np.ones(1))
             weights.append({"seed": seed, "fold": int(k), **dict(zip(names, w))})
             out[ci] = combine([f.loc[ci, EVENTS].to_numpy() for f in cut], w, method or "probability")
         pred[EVENTS] = out

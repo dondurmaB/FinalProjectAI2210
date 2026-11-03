@@ -1,6 +1,7 @@
 """Refit the final LightGBM (E056) and save its predictions, which the original run did not keep.
 
-    python -m src.refit_lgbm      # -> results/predictions/E056.parquet and E056_inner.parquet under the output root
+    python -m src.refit_lgbm      # -> results/predictions/E056.parquet and E056_inner.parquet under the output root,
+                                  #    and the 5 fold boosters, models/E056_fold<k>.txt
 
 E056.parquet: the frozen cutoffs of each scored fold. E056_inner.parquet: each fold's inner-validation
 rows (prefix 90-220 of the inner 10% of training-fold systems), on which ensemble weights can be fitted
@@ -23,6 +24,7 @@ from src.tune_lgbm import SEARCH_SPACE
 from src.validation import load_splits
 
 EXP_ID = "E056"
+MODEL_DIR = OUTPUT_ROOT / "models"  # as in src.train_seq
 
 
 def main():
@@ -33,8 +35,9 @@ def main():
     table = feature_table(load_train())
     cols = group_columns(table.columns, FEATURE_GROUPS)
     inner = []
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
     res = run_cv(lgbm_fit_predict(cols, CATEGORICAL_FEATURES, params=params, early_stopping_rounds=hp["early_stopping_rounds"],
-                                  inner_preds=inner),
+                                  inner_preds=inner, save_models=MODEL_DIR / EXP_ID),
                  table, load_splits(), all_positions=False)
     logged = {int(k): v for k, v in run["details"]["cutoff_per_fold"].items()}
     check = pd.DataFrame({"logged": logged, "refit": res["cutoff"]["per_fold"]})

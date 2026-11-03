@@ -5,7 +5,10 @@
 # Expects the Python environment from requirements.txt to be active.
 set -euo pipefail
 cd "$(dirname "$0")"
-STAGES=(checksums tests eda validation lightgbm lgbm_search lgbm_tuning lgbm_predictions gru_search gru_final transformer_search transformer_final error_analysis)
+STAGES=(checksums tests eda validation lightgbm lgbm_search lgbm_tuning lgbm_predictions
+        gru_search gru_final gru_ablations transformer_search transformer_final transformer_ablations
+        generator generation_eval error_analysis seed_average ensemble report_tables
+        test_predictions test_score)
 
 run_notebook() {  # executed copies go to $EVENTFLOW_OUTPUT_DIR/notebooks if set (cluster), else in place
     if [ -n "${EVENTFLOW_OUTPUT_DIR:-}" ]; then
@@ -28,20 +31,36 @@ stage_lgbm_search() {  # sequential here; on the cluster jobs/03b_lgbm_search.sb
     for trial in $(seq 0 23); do python -m src.tune_lgbm --trial "$trial"; done
 }
 stage_lgbm_tuning() { run_notebook 03b_lightgbm_tuning; }
-stage_lgbm_predictions() { python -m src.refit_lgbm; }  # E056's cutoff + inner-validation predictions
+stage_lgbm_predictions() { python -m src.refit_lgbm; }  # E056's cutoff + inner-validation predictions, fold boosters
 stage_gru_search() {  # needs a GPU; on the cluster: jobs/04_gru_search.sbatch
     python -m src.train_seq --config configs/gru.yaml $(for i in $(seq 0 23); do printf -- '--trial %d ' "$i"; done)
 }
-stage_gru_final() {  # E082, 5 folds x 3 seeds (~26 GPU-minutes); saves its cutoff + inner-validation predictions
-    python -m src.train_seq --config configs/gru.yaml --run E082
+stage_gru_final() {  # E082, 5 folds x 3 seeds (~26 GPU-minutes); saves its predictions and fold models
+    python -m src.train_seq --config configs/gru.yaml --run E082 --save-models
+}
+stage_gru_ablations() {  # E083-E088 (~1.3 GPU-hours)
+    python -m src.train_seq --config configs/gru.yaml $(printf -- '--run E%03d ' $(seq 83 88))
 }
 stage_transformer_search() {  # needs a GPU; on the cluster: jobs/05_transformer_search.sbatch
     python -m src.train_seq --config configs/transformer.yaml $(for i in $(seq 0 23); do printf -- '--trial %d ' "$i"; done)
 }
-stage_transformer_final() {  # E113, 5 folds x 3 seeds (~1 GPU-hour); saves its cutoff + inner-validation predictions
-    python -m src.train_seq --config configs/transformer.yaml --run E113
+stage_transformer_final() {  # E113, 5 folds x 3 seeds (~1.3 GPU-hours); saves its predictions and fold models
+    python -m src.train_seq --config configs/transformer.yaml --run E113 --save-models
 }
+stage_transformer_ablations() {  # E114-E119 (~2.5 GPU-hours)
+    python -m src.train_seq --config configs/transformer.yaml $(printf -- '--run E%03d ' $(seq 114 119))
+}
+stage_generator() { python -m src.train_seq --config configs/generator.yaml --run E120 --run E121; }  # fold 0, saved
+stage_generation_eval() { python -m src.generate --fold 0 --run E120 --run E121 --sweep E120; }
 stage_error_analysis() { run_notebook 06_error_analysis; }  # needs E082's and E056's predictions
+stage_seed_average() { python -m src.seed_average E082 E113; }
+stage_ensemble() {  # per-seed members, then seed-averaged members (DECISIONS #44)
+    python -m src.ensemble --member LightGBM=E056 --member GRU=E082:T --member Transformer=E113:T
+    python -m src.ensemble --member LightGBM=E056 --member GRU=E082:T:avg --member Transformer=E113:T:avg --tag seedavg
+}
+stage_report_tables() { python -m src.report_tables; }
+stage_test_predictions() { python -m src.predict_test; }  # saved fold models -> test predictions; reads no labels
+stage_test_score() { python -m src.test_score; }  # the only stage that reads the test labels, once
 
 if [ $# -eq 0 ]; then set -- "${STAGES[@]}"; fi
 for stage in "$@"; do

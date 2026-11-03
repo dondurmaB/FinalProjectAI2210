@@ -1,0 +1,12 @@
+# Test predictions (src/predict_test.py, DECISIONS #45), scored once by src/test_score.py.
+# Each final model family, by the experiment whose fold and seed models its final run saved, and
+# whether it is reported temperature-scaled (rule #32).
+families:
+  LightGBM: {exp: E056, temperature: false}
+  GRU: {exp: E082, temperature: true}
+  Transformer: {exp: E113, temperature: true}  # until the second-round Transformer search names a new final
+# How seeds, and then folds, are combined: probability | log-probability (DECISIONS #44).
+averaging: null
+# The final ensemble, the owner's choice, e.g. {members: [LightGBM, GRU], method: log-probability}.
+# Until both are set, the test_predictions stage stops.
+ensemble: null

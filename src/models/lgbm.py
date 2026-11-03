@@ -44,7 +44,7 @@ def inner_split(train_rows: pd.DataFrame, inner_frac: float, seed: int):
 
 def lgbm_fit_predict(feature_cols, categorical_cols, params=None, train_fraction=1.0, inner_frac=0.1,
                      max_rounds=5000, early_stopping_rounds=50, seed=SEED, records=None, fit_temp=False,
-                     inner_preds=None):
+                     inner_preds=None, save_models=None):
     """Adapter for src.evaluation.run_cv.
 
     train_fraction < 1 subsamples the inner-train rows (seeded), to keep ablations affordable.
@@ -53,6 +53,8 @@ def lgbm_fit_predict(feature_cols, categorical_cols, params=None, train_fraction
     validation rows (the returned probabilities stay uncalibrated; see src.calibration).
     With a list as `inner_preds`, each fold also appends its predictions on the inner-validation rows
     (sequence_id, prefix_len, fold, one column per event), e.g. to fit ensemble weights without fold k.
+    With a path prefix as `save_models`, each fold's booster is saved to <prefix>_fold<k>.txt, cut at its
+    best iteration (src/predict_test.py loads them).
     """
     params = {**DEFAULT_PARAMS, **(params or {}), "seed": seed}
     cats = [c for c in categorical_cols if c in feature_cols]
@@ -87,6 +89,8 @@ def lgbm_fit_predict(feature_cols, categorical_cols, params=None, train_fraction
             inner_preds.append(pd.concat([pd.DataFrame({"sequence_id": va["sequence_id"].to_numpy(),
                                                         "prefix_len": va["event_index"].to_numpy() + 1, "fold": fold}),
                                           pd.DataFrame(p / p.sum(axis=1, keepdims=True), columns=EVENTS)], axis=1))
+        if save_models is not None:
+            booster.save_model(f"{save_models}_fold{fold}.txt", num_iteration=booster.best_iteration)
         probas = [booster.predict(f[feature_cols], num_iteration=booster.best_iteration) for f in frames]
         return EVENTS, [p / p.sum(axis=1, keepdims=True) for p in probas]
 

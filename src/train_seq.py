@@ -13,6 +13,8 @@ Protocol (DECISIONS.md #24-#27):
   only scored, at the frozen cutoffs, through src.evaluation.score_cutoff_predictions.
 * Every run saves its predictions under results/predictions: <id>.parquet at the frozen cutoffs and
   <id>_inner.parquet at the inner-validation positions (the rows LightGBM's inner split predicts too).
+* With --save-models (the final runs; generators always), every fold and seed model is saved under
+  models/ with its normaliser statistics and temperature, for the test predictions (src/predict_test.py).
 * Fixed seeds and deterministic kernels, so a run can be repeated exactly on the same hardware.
 """
 import os
@@ -46,7 +48,7 @@ from src.validation import MAX_PREFIX, MIN_PREFIX, N_CUTOFFS, SEED, cutoff_examp
 
 MODELS = {"gru": GRUModel, "transformer": TransformerModel, "generator": GeneratorGRU}
 PRED_DIR = OUTPUT_ROOT / "results" / "predictions"
-MODEL_DIR = OUTPUT_ROOT / "models"  # generator weights (+ normaliser), needed later for sampling; git-ignored
+MODEL_DIR = OUTPUT_ROOT / "models"  # fold models (+ normaliser, temperature) for sampling and test predictions; git-ignored
 INNER_FRAC = 0.1
 STEPS_PER_CHUNK = 2 ** 18  # inference batch size, in steps (sequences x time); small, as the GPU may be shared
 
@@ -327,7 +329,7 @@ def train_fold(cfg, data, fold, seed, train_idx, val_idx, device, log=print, max
     all_lp = predict_log_proba(model, cat, num, all_seq, all_pos, window, T)
     return {"model": model, "cat": cat, "num": num, "best_epoch": best["epoch"], "epochs": len(history),
             "inner_val_logloss": best["event"], "temperature": temperature, "history": history, "inner_pred": inner_pred,
-            **({"inner_val_gap_nll": best["gap"], "norm": norm} if has_gap else {}),
+            "norm": norm, **({"inner_val_gap_nll": best["gap"]} if has_gap else {}),
             "all_positions_logloss": mean_nll(all_lp, data.target[all_seq, all_pos]),
             "n_inner_train": len(inner_tr), "n_inner_val": len(inner_va), "n_num_inputs": int(num.shape[2]),
             "n_params": sum(p.numel() for p in model.parameters()), "seconds": round(time.time() - start_time, 1)}
@@ -368,10 +370,11 @@ def validation_text(folds) -> str:
             f"training-fold systems at prefix {MIN_PREFIX}-{MAX_PREFIX}; train on all positions")
 
 
-def run_experiment(exp_id, cfg, data, splits, examples, device, notes="", log=print, verify=False) -> dict:
+def run_experiment(exp_id, cfg, data, splits, examples, device, notes="", log=print, verify=False, save_models=False) -> dict:
     """Train and score one configuration on its folds and seeds; save its predictions and log it. With
     verify=True the run is a rerun of a logged experiment: instead of logging, its per-seed, per-fold
-    scores must equal the logged ones exactly."""
+    scores must equal the logged ones exactly. With save_models=True (always for the generator) every
+    fold and seed model is saved, see save_model."""
     folds, seeds = list(cfg.get("folds", [0])), list(cfg.get("seeds", [0]))
     seq_fold = fold_of(splits).reindex(data.ids).to_numpy()
     window = int(cfg["window"])
@@ -390,10 +393,8 @@ def run_experiment(exp_id, cfg, data, splits, examples, device, notes="", log=pr
             inner_preds.append(res["inner_pred"].assign(fold=k, seed=seed, temperature=res["temperature"]))
             fold_records.append({"seed": seed, "fold": k, **{key: v for key, v in res.items()
                                                              if key not in ("model", "cat", "num", "norm", "inner_pred")}})
-            if "norm" in res:  # the generator: keep what sampling needs
-                MODEL_DIR.mkdir(parents=True, exist_ok=True)
-                torch.save({"state_dict": res["model"].state_dict(), "norm_stats": res["norm"].stats, "config": cfg},
-                           MODEL_DIR / f"{exp_id}_fold{k}_seed{seed}.pt")
+            if save_models or cfg["model"] == "generator":
+                save_model(exp_id, k, seed, res, cfg)
             del res
             if device.type == "cuda":
                 torch.cuda.empty_cache()
@@ -445,6 +446,29 @@ def run_experiment(exp_id, cfg, data, splits, examples, device, notes="", log=pr
     return {"per_fold": per_fold, "mean": mean}
 
 
+def model_path(exp_id: str, fold: int, seed: int):
+    return MODEL_DIR / f"{exp_id}_fold{fold}_seed{seed}.pt"
+
+
+def save_model(exp_id, fold, seed, res, cfg) -> None:
+    """Weights, normaliser statistics, config and temperature of one fold-and-seed model."""
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    torch.save({"state_dict": res["model"].state_dict(), "norm_stats": res["norm"].stats, "config": cfg,
+                "temperature": res["temperature"]}, model_path(exp_id, fold, seed))
+
+
+def load_model(exp_id: str, fold: int, seed: int, data, device="cpu"):
+    """A model saved by save_model, and its inputs for `data`: (model, cat, num, checkpoint)."""
+    ckpt = torch.load(model_path(exp_id, fold, seed), map_location=device, weights_only=False)
+    cfg, inputs = ckpt["config"], ckpt["config"]["inputs"]
+    norm = StepNormaliser(sensors=inputs["sensors"], time=inputs["time"], lgbm_features=inputs["lgbm_features"])
+    norm.stats = ckpt["norm_stats"]
+    num = torch.as_tensor(norm.transform(data))
+    model = MODELS[cfg["model"]](n_num=num.shape[2], use_categoricals=inputs["categoricals"], **cfg["model_params"])
+    model.load_state_dict(ckpt["state_dict"])
+    return model.to(device).eval(), torch.as_tensor(data.cat), num, ckpt
+
+
 def verify_rerun(exp_id, per_seed, log=print) -> dict:
     """Compare a rerun's per-seed, per-fold cutoff scores (raw and temperature-scaled) with the logged run."""
     logged = load_run(exp_id)["details"]["per_seed"]
@@ -493,6 +517,7 @@ def main():
     ap.add_argument("--trial", type=int, action="append", default=[], help="random-search trial number (repeatable)")
     ap.add_argument("--smoke", action="store_true")
     ap.add_argument("--skip-done", action="store_true", help="skip runs that already have a run JSON (e.g. after a timeout)")
+    ap.add_argument("--save-models", action="store_true", help="save every fold and seed model (the final runs)")
     ap.add_argument("--verify", action="store_true",
                     help="rerun logged runs: save their predictions and require the logged scores, without logging")
     args = ap.parse_args()
@@ -520,7 +545,7 @@ def main():
         if args.skip_done and run_json_path(exp_id).exists():
             print(f"{exp_id}: already done, skipping")
             continue
-        run_experiment(exp_id, cfg, data, splits, examples, device, notes, verify=args.verify)
+        run_experiment(exp_id, cfg, data, splits, examples, device, notes, verify=args.verify, save_models=args.save_models)
 
 
 if __name__ == "__main__":
