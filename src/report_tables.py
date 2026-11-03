@@ -223,9 +223,16 @@ def main():
         ablation_figure(tables["report_4_seq_ablations"])
     # tables written by other stages, copied under the report's names when they exist
     for src, dst in (("ensemble.csv", "report_5_ensemble.csv"), ("ensemble_weights.csv", "report_5_ensemble_weights.csv"),
+                     ("ensemble_seedavg.csv", "report_5_ensemble_seedavg.csv"),
+                     ("ensemble_weights_seedavg.csv", "report_5_ensemble_weights_seedavg.csv"),
+                     ("seed_average.csv", "report_5_seed_average.csv"), ("ensemble_check.csv", "report_5_ensemble_check.csv"),
+                     ("ensemble_inclusion.csv", "report_5_ensemble_inclusion.csv"), ("test_scores.csv", "report_7_test_scores.csv"),
                      ("generation_diagnostics_fold0.csv", "report_6_generator_diagnostics.csv"),
                      ("generator_event_head_fold0.csv", "report_6_generator_event_heads.csv"),
-                     ("generation_examples_fold0.md", "report_6_generation_examples.md")):
+                     ("generation_examples_fold0.md", "report_6_generation_examples.md"),
+                     ("generation_stress_fold0.csv", "report_6_generator_stress.csv"),
+                     ("generation_stress_extras_fold0.csv", "report_6_generator_stress_extras.csv"),
+                     ("generation_stress_events_fold0.csv", "report_6_generator_stress_events.csv")):
         for root in (OUTPUT_ROOT, REPO_ROOT):
             if (root / "results" / "tables" / src).exists():
                 shutil.copyfile(root / "results" / "tables" / src, TABLES / dst)
