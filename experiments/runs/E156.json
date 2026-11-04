@@ -1,9 +1,9 @@
 {
  "date": "2026-11-03",
- "git_commit": "813d6ab",
+ "git_commit": "421c9bc",
  "exp_id": "E156",
  "model": "ensemble",
- "features": "GRU E082 temperature-scaled, per seed + Transformer E113 temperature-scaled, per seed",
+ "features": "GRU E082 temperature-scaled, per seed + Transformer E113 temperature-scaled, per seed; log-probability averaging",
  "validation": "5-fold GroupKFold (seed 2210), folds [0, 1, 2, 3, 4]; the members' frozen-cutoff predictions (data/splits/folds_cutoffs.csv); weights and temperatures fitted on each fold's inner-validation predictions only (inner 10% of training-fold systems, prefix 90-220)",
  "hyperparameters": {
   "members": {
@@ -26,8 +26,8 @@
  "val_testlike_std": 0.006909086976038839,
  "test_logloss": "",
  "notes": "\u0394 vs GRU alone -0.0029 \u00b1 0.0008 (5/5 folds); table ensemble.csv",
- "host": "ws-l1-011",
- "slurm_job_id": "275603",
+ "host": "ws-l1-008",
+ "slurm_job_id": "275614",
  "details": {
   "cutoff_per_fold": {
    "0": 1.4346406346825784,
