@@ -2,14 +2,16 @@
 # Regenerate every reported result from the raw CSVs, stopping at the first error.
 #   ./run_all.sh                  all stages in order (see STAGES)
 #   ./run_all.sh validation       one or more named stages
+#   ./run_all.sh final            only the final models, the test predictions and the test score (FINAL)
 # Expects the Python environment from requirements.txt to be active.
 set -euo pipefail
 cd "$(dirname "$0")"
 STAGES=(checksums tests eda validation lightgbm lgbm_search lgbm_tuning lgbm_predictions
         gru_search gru_final gru_ablations generator transformer_search transformer_final transformer_ablations
         transformer_search2 transformer_final2 generation_eval generation_stress error_analysis
-        seed_average ensemble ensemble_check ensemble_inclusion test_predictions test_score report_tables)
-# On the cluster the full run is a chain of jobs (python3 jobs/run_all_chain.py), CPU stages on ws-ia and
+        seed_average ensemble ensemble_check ensemble_inclusion test_predictions test_score baselines report_tables)
+FINAL=(checksums tests lgbm_predictions gru_final transformer_final2 test_predictions test_score baselines)
+# On the cluster both are a chain of jobs (python3 jobs/run_all_chain.py --mode full|final), CPU stages on ws-ia and
 # GPU stages on gpu; each stage reads only what earlier stages saved.
 
 run_notebook() {  # executed copies go to $EVENTFLOW_OUTPUT_DIR/notebooks if set (cluster), else in place
@@ -73,9 +75,10 @@ stage_ensemble_check() { python -m src.ensemble_check; }  # temperatures and wei
 stage_ensemble_inclusion() { python -m src.ensemble_inclusion E146 --compare E113; }  # rules #49 and #46; E169
 stage_test_predictions() { python -m src.predict_test; }  # saved fold models -> test predictions; reads no labels
 stage_test_score() { python -m src.test_score; }  # the only stage that reads the test labels, once
+stage_baselines() { python -m src.run_baselines --config configs/baselines.yaml; }  # the spec's test-set baselines, E001-E003
 stage_report_tables() { python -m src.report_tables; }  # last: tables and figures from everything above
 
-if [ $# -eq 0 ]; then set -- "${STAGES[@]}"; fi
+if [ $# -eq 0 ]; then set -- "${STAGES[@]}"; elif [ "$*" = final ]; then set -- "${FINAL[@]}"; fi
 for stage in "$@"; do
     echo "=== $stage ($(date '+%F %T'))"
     "stage_$stage"

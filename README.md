@@ -61,10 +61,23 @@ spec sanity-check baselines on the test set (E001–E003) come from
 
 ```bash
 mkdir -p logs
-sbatch run_all.sbatch                 # the whole pipeline
-sbatch jobs/02_validation.sbatch      # one stage per job script in jobs/
+python3 jobs/run_all_chain.py --mode full --dry-run   # print the plan: jobs, partitions, estimates, dependencies
+python3 jobs/run_all_chain.py --mode full             # the whole pipeline as a chain of jobs, from an empty outputs/
+python3 jobs/run_all_chain.py --mode full --from finish   # resume after a failure: that job and everything after it
+sbatch run_all.sbatch validation      # named stages as one job
 sbatch jobs/04_gru_runs.sbatch E082   # named GRU runs from configs/gru.yaml
 ```
+
+The chain (`jobs/run_all_chain.py`, DECISIONS #48) has two modes. Each prints its plan before
+submitting, and refuses to start unless `outputs/` is empty. Estimates are from the recorded run times
+of the logged experiments, without queue waits:
+
+| Mode | What it runs | GPU | CPU (cores × hours) | End to end |
+|---|---|---|---|---|
+| `--mode full` | every reported experiment (E001–E171), the generator and its stress test, the ensembles, the test predictions and score, the results tables | ~10 GPU-hours | ~118 CPU-hours | ~11.5 h |
+| `--mode final` | the final models only (LightGBM E056 refit from its run record, GRU E082, Transformer E146), the test predictions, the test score and the test-set baselines E001–E003 | ~1.4 GPU-hours | ~19 CPU-hours | ~2 h |
+
+Locally, `./run_all.sh final` runs the same stages as `--mode final` in one process.
 
 **How code and results move.** Code is edited and committed on a laptop and pushed to GitHub; the
 cluster clone (`~/FinalProjectAI2210`) only pulls, then submits. Cluster jobs write every output
