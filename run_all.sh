@@ -60,14 +60,17 @@ stage_generator() { python -m src.train_seq --config configs/generator.yaml --ru
 stage_generation_eval() { python -m src.generate --fold 0 --run E120 --run E121 --sweep E120; }
 stage_generation_stress() { python -m src.generate --fold 0 --stress E120; }  # 100-event rollouts (GENERATION_NOTES.md)
 stage_error_analysis() { run_notebook 06_error_analysis; }  # needs E082's and E056's predictions
-stage_seed_average() { python -m src.seed_average E082 E113 --first-id E147; }  # logs E147-E150
+stage_seed_average() {  # logs E147-E150, and E170-E171 for the second-round Transformer
+    python -m src.seed_average E082 E113 --first-id E147
+    python -m src.seed_average E146 --first-id E170 --tag round2
+}
 stage_ensemble() {  # per-seed members, then seed-averaged members (DECISIONS #44)
     python -m src.ensemble --member LightGBM=E056 --member GRU=E082:T --member Transformer=E113:T --first-id E151
     python -m src.ensemble --member LightGBM=E056 --member GRU=E082:T:logavg --member Transformer=E113:T:logavg \
         --tag seedavg --first-id E159  # logs E151-E166
 }
 stage_ensemble_check() { python -m src.ensemble_check; }  # temperatures and weights on separate inner halves; E167-E168
-stage_ensemble_inclusion() { python -m src.ensemble_inclusion E146; }  # rule #46; E169
+stage_ensemble_inclusion() { python -m src.ensemble_inclusion E146 --compare E113; }  # rules #49 and #46; E169
 stage_test_predictions() { python -m src.predict_test; }  # saved fold models -> test predictions; reads no labels
 stage_test_score() { python -m src.test_score; }  # the only stage that reads the test labels, once
 stage_report_tables() { python -m src.report_tables; }  # last: tables and figures from everything above

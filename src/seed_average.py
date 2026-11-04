@@ -32,6 +32,7 @@ def main():
     ap = argparse.ArgumentParser(description="Seed-averaged predictions vs the single-seed mean.")
     ap.add_argument("exp_ids", nargs="+")
     ap.add_argument("--first-id", help="log the temperature-scaled seed averages as experiments, from this id on")
+    ap.add_argument("--tag", default="", help="suffix of the output tables")
     args = ap.parse_args()
     train = add_next_event_target(load_train())
     examples = cutoff_examples(train, load_splits())
@@ -67,9 +68,10 @@ def main():
                            **{f"Δ fold {k}": v for k, v in d["per_fold"].items()}})
     table = pd.DataFrame(rows)
     TABLES.mkdir(parents=True, exist_ok=True)
-    table.to_csv(TABLES / "seed_average.csv", index=False)
+    suffix = f"_{args.tag}" if args.tag else ""
+    table.to_csv(TABLES / f"seed_average{suffix}.csv", index=False)
     versus = pd.DataFrame(versus)
-    versus.to_csv(TABLES / "seed_average_methods.csv", index=False)
+    versus.to_csv(TABLES / f"seed_average_methods{suffix}.csv", index=False)
     with pd.option_context("display.width", 250, "display.max_columns", 30, "display.float_format", "{:.5f}".format):
         print(table)
         print(versus)
