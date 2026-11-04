@@ -33,5 +33,13 @@ search:
     window: [32, 64, 128, 256]  # 256 = the full history
     model_params.positions: [true, false]
 
-# E146: the winner's configuration, 5 folds x 3 seeds, saving models (added once the search is ranked).
-runs: {}
+# E146: the winner by inner-validation score, trial 12 (E134: inner-val 1.4429, the best of the 24), on
+# 5 folds x 3 seeds; run with --save-models.
+runs:
+  E146:
+    notes: "final second-round Transformer: config of search trial 12 (E134), 5 folds x 3 seeds"
+    window: 32
+    model_params: {event_dim: 64, cat_dim: 4, d_model: 256, layers: 4, heads: 8, ff_mult: 2, dropout: 0.2, positions: true}
+    train: {batch_size: 32, lr: 0.0017, weight_decay: 0.0}
+    folds: [0, 1, 2, 3, 4]
+    seeds: [0, 1, 2]
