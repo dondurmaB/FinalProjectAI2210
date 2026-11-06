@@ -6,6 +6,8 @@ repo root (standard library only):
     python3 jobs/run_all_chain.py --mode final               # only the final models, test predictions and test score
     python3 jobs/run_all_chain.py --mode full --from finish  # resume: that job and everything after it
     python3 jobs/run_all_chain.py --mode full --dry-run      # print the plan and the sbatch commands only
+    options: --gpu-exclude gpu-04 (keep the GPU jobs off these nodes), --after 12345 (the first jobs also
+    wait for these jobs to succeed, e.g. a test job)
 
 Each job runs a group of run_all.sh stages (jobs/stage.sbatch) and starts only after the jobs it needs
 have succeeded (--dependency=afterok). CPU stages run on ws-ia, GPU stages on gpu, one GPU job at a time,
@@ -94,6 +96,8 @@ def main():
     ap.add_argument("--mode", required=True, choices=list(MODES), help="full: every reported experiment; final: the final models only")
     ap.add_argument("--from", dest="start", help="resume: submit this job and everything after it")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--gpu-exclude", help="nodes the GPU jobs must not run on, e.g. gpu-04 (sbatch --exclude)")
+    ap.add_argument("--after", default="", help="job ids (colon-separated) the first jobs also wait for")
     args = ap.parse_args()
     jobs = MODES[args.mode]
     if args.start is not None and args.start not in jobs:
@@ -107,8 +111,10 @@ def main():
     for name in names:
         stages, spec, needs, _ = jobs[name]
         deps = [ids[n] for n in needs if n in ids]  # jobs before --from already succeeded
+        deps += [j for j in args.after.split(":") if j] if not any(n in ids for n in needs) else []
         cmd = ["sbatch", "--parsable", f"--job-name=ef-{name.replace('_', '-')}", "--output=logs/%x-%j.out"]
         cmd += [f"--dependency=afterok:{':'.join(deps)}"] if deps else []
+        cmd += [f"--exclude={args.gpu_exclude}"] if args.gpu_exclude and resources(spec)["gpus"] else []
         cmd += ["jobs/03b_lgbm_search.sbatch"] if stages == "array" else spec + ["jobs/stage.sbatch", *stages]
         if args.dry_run:
             print(" ".join(cmd))

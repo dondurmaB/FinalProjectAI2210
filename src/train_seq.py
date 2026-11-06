@@ -16,6 +16,8 @@ Protocol (DECISIONS.md #24-#27):
 * With --save-models (the final runs; generators always), every fold and seed model is saved under
   models/ with its normaliser statistics and temperature, for the test predictions (src/predict_test.py).
 * Fixed seeds and deterministic kernels, so a run can be repeated exactly on the same hardware.
+* A run that hits a CUDA out-of-memory error (the cluster's GPUs can be shared with other users' jobs)
+  is restarted from scratch after 5 minutes, at most twice; the retries are recorded in its run JSON.
 """
 import os
 
@@ -25,6 +27,7 @@ os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 import argparse
 import copy
+import gc
 import random
 import time
 
@@ -51,6 +54,7 @@ PRED_DIR = OUTPUT_ROOT / "results" / "predictions"
 MODEL_DIR = OUTPUT_ROOT / "models"  # fold models (+ normaliser, temperature) for sampling and test predictions; git-ignored
 INNER_FRAC = 0.1
 STEPS_PER_CHUNK = 2 ** 18  # inference batch size, in steps (sequences x time); small, as the GPU may be shared
+OOM_RETRIES, OOM_WAIT = 2, 300  # restarts after a CUDA out-of-memory error, and seconds to wait before each
 
 
 # --- configuration -----------------------------------------------------------------------------
@@ -375,11 +379,13 @@ def validation_text(folds) -> str:
             f"training-fold systems at prefix {MIN_PREFIX}-{MAX_PREFIX}; train on all positions")
 
 
-def run_experiment(exp_id, cfg, data, splits, examples, device, notes="", log=print, verify=False, save_models=False) -> dict:
+def run_experiment(exp_id, cfg, data, splits, examples, device, notes="", log=print, verify=False, save_models=False,
+                   oom_retries=()) -> dict:
     """Train and score one configuration on its folds and seeds; save its predictions and log it. With
     verify=True the run is a rerun of a logged experiment: instead of logging, its per-seed, per-fold
     scores must equal the logged ones exactly. With save_models=True (always for the generator) every
-    fold and seed model is saved, see save_model."""
+    fold and seed model is saved, see save_model. oom_retries: earlier attempts that ran out of GPU
+    memory (run_with_oom_retry), recorded in the run JSON."""
     folds, seeds = list(cfg.get("folds", [0])), list(cfg.get("seeds", [0]))
     seq_fold = fold_of(splits).reindex(data.ids).to_numpy()
     window = int(cfg["window"])
@@ -445,10 +451,32 @@ def run_experiment(exp_id, cfg, data, splits, examples, device, notes="", log=pr
         "per_seed": per_seed, "seed_means": seed_means, "folds": folds, "seeds": seeds,
         "ece_uncalibrated": ece_raw, "ece_temperature": ece_cal, "temperature_delta": calib,
         "fold_records": fold_records, "config": cfg, **device_info(device), "seconds": round(time.time() - start, 1),
+        "oom_retries": list(oom_retries),
     })
     log(f"{exp_id}: cutoffs {mean:.4f} (folds {folds}, seeds {seeds}) | temperature Δ {calib['delta']:+.4f} | "
         f"ECE {ece_raw:.4f} -> {ece_cal:.4f} | {(time.time() - start) / 60:.1f} min")
     return {"per_fold": per_fold, "mean": mean}
+
+
+def run_with_oom_retry(exp_id, cfg, data, splits, examples, device, notes="", log=print, retries=OOM_RETRIES, wait=OOM_WAIT,
+                       **kwargs) -> dict:
+    """run_experiment, restarted from scratch (same config, seeds and data) after a CUDA out-of-memory
+    error, waiting `wait` seconds before each of at most `retries` restarts; then the error is raised."""
+    failed = []
+    while True:
+        try:
+            return run_experiment(exp_id, cfg, data, splits, examples, device, notes, log, oom_retries=failed, **kwargs)
+        except torch.OutOfMemoryError as e:
+            if len(failed) >= retries:
+                raise
+            failed.append({"attempt": len(failed) + 1, "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                           "error": str(e).splitlines()[0][:500]})
+        # outside the except block, so the failed attempt's tensors are no longer referenced by the traceback
+        gc.collect()
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
+        log(f"{exp_id}: CUDA out of memory (attempt {len(failed)}); restarting from scratch in {wait} s")
+        time.sleep(wait)
 
 
 def model_path(exp_id: str, fold: int, seed: int):
@@ -550,7 +578,7 @@ def main():
         if args.skip_done and run_json_path(exp_id).exists():
             print(f"{exp_id}: already done, skipping")
             continue
-        run_experiment(exp_id, cfg, data, splits, examples, device, notes, verify=args.verify, save_models=args.save_models)
+        run_with_oom_retry(exp_id, cfg, data, splits, examples, device, notes, verify=args.verify, save_models=args.save_models)
 
 
 if __name__ == "__main__":

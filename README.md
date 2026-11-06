@@ -98,6 +98,17 @@ The repository is private; the cluster pulls with a read-only deploy key through
 `ssh -T git@github-eventflow`). The cluster never pushes. GPU jobs are limited to 1 GPU per user, so
 GPU runs execute one after another inside a job.
 
+## Known issues
+
+- **Shared GPUs on the cluster.** A GPU allocated to a job can also be in use by another user's job.
+  In the final run, trial E128 of the round-2 Transformer search failed on gpu-04 with a CUDA
+  out-of-memory error: another process held 27.85 GiB of the 31.5 GiB, and ours held 3.5 GiB (job 278362).
+  So `src/train_seq.py` restarts a run that runs out of GPU memory from scratch after 5 minutes, with
+  the same config and seeds, at most twice, and records each retry in the run JSON (`oom_retries`).
+  Runs are deterministic, so a retried run gives the same result as a clean one
+  (`tests/test_oom_retry.py`). `jobs/run_all_chain.py --gpu-exclude <nodes>` keeps the GPU jobs off
+  given nodes.
+
 ## Repository layout
 
 | Path | Contents |
