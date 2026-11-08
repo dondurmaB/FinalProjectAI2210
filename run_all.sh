@@ -9,7 +9,8 @@ cd "$(dirname "$0")"
 STAGES=(checksums tests eda validation lightgbm lgbm_search lgbm_tuning lgbm_predictions
         gru_search gru_final gru_ablations generator transformer_search transformer_final transformer_ablations
         transformer_search2 transformer_final2 generation_eval generation_stress error_analysis
-        seed_average ensemble ensemble_check ensemble_inclusion test_predictions test_score baselines report_tables)
+        seed_average ensemble ensemble_check ensemble_inclusion test_predictions test_score baselines report_tables
+        presentation_figures)
 FINAL=(checksums tests lgbm_predictions gru_final transformer_final2 test_predictions test_score baselines)
 # On the cluster both are a chain of jobs (python3 jobs/run_all_chain.py --mode full|final), CPU stages on ws-ia and
 # GPU stages on gpu; each stage reads only what earlier stages saved.
@@ -76,7 +77,8 @@ stage_ensemble_inclusion() { python -m src.ensemble_inclusion E146 --compare E11
 stage_test_predictions() { python -m src.predict_test; }  # saved fold models -> test predictions; reads no labels
 stage_test_score() { python -m src.test_score; }  # the only stage that reads the test labels, once
 stage_baselines() { python -m src.run_baselines --config configs/baselines.yaml; }  # the spec's test-set baselines, E001-E003
-stage_report_tables() { python -m src.report_tables; }  # last: tables and figures from everything above
+stage_report_tables() { python -m src.report_tables; }  # tables and figures from everything above
+stage_presentation_figures() { python -m src.presentation_figures; }  # slide figures from the same records
 
 if [ $# -eq 0 ]; then set -- "${STAGES[@]}"; elif [ "$*" = final ]; then set -- "${FINAL[@]}"; fi
 for stage in "$@"; do
