@@ -7,7 +7,8 @@ Kept up to date during the night; times are cluster time (UTC+4).
 - **A (history rewrite): done.** Co-author lines removed from all 90 commits, hash references updated,
   both branches force-pushed, Mac and cluster re-synced, `main` pushed, tag `v1.0-final` pushed.
 - **B (fresh-clone reproduction):** running (jobs 285628–285631, submitted 00:10).
-- **C–F:** in progress.
+- **C–F: done** (`docs/ORAL_PREP.md`, `docs/CODE_TOUR.md`, 7 presentation figures and their script,
+  `docs/SUBMISSION_CHECKLIST.md`, `docs/CODE_REVIEW.md`), committed to `validation-and-lgbm` only.
 
 ## 2. A: the history rewrite
 
@@ -49,7 +50,31 @@ Running.
 
 ## 4. C–F: documents and figures
 
-In progress.
+All on `validation-and-lgbm` (commits after the tag; `main` and the tag are unchanged).
+
+- **C, `docs/ORAL_PREP.md`:** 12 sections, about 60 questions with short answers and evidence (E-ids,
+  tables, DECISIONS numbers): data and EDA, the metric, validation, features, models, tuning and
+  fairness, calibration/seed averaging/ensemble, test results, error analysis, the generator,
+  limitations, trick questions. Every number was checked against `REPORT_NUMBERS.md` and the tables.
+- **D, `docs/CODE_TOUR.md`:** the data flow, the run modes, every stage with the experiment ids it
+  creates, every `src/` module, notebook, config and test.
+- **E, `results/figures/presentation/`:** `pipeline.png`, `model_comparison.png` (CV and test, baselines
+  included, zoom with ±1 test SE), `ablations.png` (GRU and Transformer side by side),
+  `rollout_TR01084.png`, `rollout_TR01401.png`, `rollout_TR04730.png` (the 3 unselected examples of
+  `REPORT_NUMBERS.md` §8), `generator_diagnostics.png`. Made by `src/presentation_figures.py` from the
+  tracked tables and run records (nothing trained); new stage `presentation_figures` in `run_all.sh`,
+  after `report_tables`. Event strips use 3 colour families plus grey (validated colour-blind safe for
+  any neighbouring pair) and a 2-letter code in every cell.
+- **F, `docs/SUBMISSION_CHECKLIST.md`:** spec §4, §6, §7.6, §9 (and §8.2) requirement by requirement.
+  Gaps found:
+  1. the report PDF is not written yet;
+  2. **the error analysis covers GRU E082, not the final ensemble E169** (§4.3 asks for the final model);
+  3. the repository is private: the teaching team needs access and the URL must be submitted;
+  4. team size (spec: 2–3 students; DECISIONS #1: solo, to confirm with the instructor);
+  5. the AI-use disclosure (DECISIONS #14).
+- **F, `docs/CODE_REVIEW.md`:** 13 suggestions (split `train_seq.py`, one source for experiment ids,
+  retire the development job scripts, shared output-path and plot-style helpers, logging, lint/type
+  checks, tests for the reporting code, a lock file). None made.
 
 ## 5. Compute, failures and how they were handled
 

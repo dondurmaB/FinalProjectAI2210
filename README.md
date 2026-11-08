@@ -46,13 +46,36 @@ numbered notebooks headless and stopping at the first error:
 | Stage | What it does | Writes |
 |---|---|---|
 | `checksums` | verifies the three CSVs against `data/CHECKSUMS.sha256` | – |
-| `tests` | `pytest tests` (feature leakage tests) | – |
+| `tests` | `pytest tests` (leakage, causality, ensembles, test-prediction dry run, generator) | – |
 | `eda` | `notebooks/01_eda.ipynb` | `results/figures/eda_*`, `results/tables/eda_summary.json` |
 | `validation` | `notebooks/02_validation.ipynb`: folds, frozen cutoffs, baselines | `data/splits/folds_cutoffs.csv`, E004–E012 |
 | `lightgbm` | `notebooks/03_lightgbm.ipynb`: features, LightGBM, ablations | E013–E031, `results/tables/lgbm_*` |
 | `lgbm_search` | `src/tune_lgbm.py`: 24-trial LightGBM search | E032–E055 |
 | `lgbm_tuning` | `notebooks/03b_lightgbm_tuning.ipynb`: search table, final LightGBM, calibration | E056–E057 |
+| `lgbm_predictions` | `src/refit_lgbm.py`: E056's predictions and fold models | `results/predictions/E056*`, `models/` |
 | `gru_search` | `src/train_seq.py`: 24-trial GRU search on fold 0 (needs a GPU) | E058–E081 |
+| `gru_final` | the final GRU, 5 folds × 3 seeds, models saved | E082 |
+| `gru_ablations` | GRU ablations | E083–E088 |
+| `generator` | the two generators (fold 0) | E120–E121 |
+| `transformer_search` | 24-trial Transformer search on fold 0 | E089–E112 |
+| `transformer_final` | round-1 Transformer final | E113 |
+| `transformer_ablations` | Transformer ablations | E114–E119 |
+| `transformer_search2` | second-round Transformer search (DECISIONS #46) | E122–E145 |
+| `transformer_final2` | the final Transformer, models saved | E146 |
+| `generation_eval` | `src/generate.py`: rollouts and diagnostics against both references | `results/tables/generation_*` |
+| `generation_stress` | 100-event rollouts (`GENERATION_NOTES.md`) | `results/tables/generation_stress_*` |
+| `error_analysis` | `notebooks/06_error_analysis.ipynb` | `results/tables/e082_*`, `results/figures/e082_*` |
+| `seed_average` | `src/seed_average.py` | E147–E150, E170–E171 |
+| `ensemble` | `src/ensemble.py` | E151–E166 |
+| `ensemble_check` | `src/ensemble_check.py` | E167–E168 |
+| `ensemble_inclusion` | `src/ensemble_inclusion.py`: the final ensemble (DECISIONS #46, #49) | E169 |
+| `test_predictions` | `src/predict_test.py`: test predictions from the saved fold models (no labels) | `results/predictions/test/` |
+| `test_score` | `src/test_score.py`: scores the test predictions, once | `results/tables/test_scores.csv` |
+| `baselines` | `src/run_baselines.py`: the spec's baselines on the test set | E001–E003 |
+| `report_tables` | `src/report_tables.py` | `results/tables/report_*`, `results/figures/report_*` |
+| `presentation_figures` | `src/presentation_figures.py` | `results/figures/presentation/` |
+
+`docs/CODE_TOUR.md` explains every module and stage in more detail.
 
 Each experiment adds a row to `experiments/experiment_log.csv` and writes
 `experiments/runs/<id>.json`, which records the host and Slurm job that produced it. The three
@@ -137,14 +160,15 @@ GPU runs execute one after another inside a job.
 | Path | Contents |
 |---|---|
 | `src/` | Reusable code: data loading, targets, validation splits, features, models, evaluation, generation |
-| `configs/` | Experiment configs (YAML) |
+| `configs/` | Experiment configs (YAML); `final.yaml` names the final models and ensemble |
+| `DECISIONS.md`, `REPORT_NUMBERS.md`, `GENERATION_NOTES.md` | Every design decision with its reason; every number for the report; the generator stress test |
 | `notebooks/` | Numbered exploration and analysis notebooks |
-| `experiments/experiment_log.csv` | One row per experiment |
-| `results/` | Figures and tables used in the report |
-| `run_all.sh`, `run_all.sbatch` | Full pipeline, locally or as one cluster job |
-| `jobs/` | One cluster job script per stage; `jobs/env.sh` sets up the environment for all of them |
-| `tests/` | Leakage tests for the feature pipeline and the sequence-model inputs |
-| `docs/` | Project spec and course template |
+| `experiments/experiment_log.csv`, `experiments/runs/` | One row per experiment; the full record of each run (config, per-fold scores, commit, Slurm job) |
+| `results/` | Figures and tables used in the report; `results/figures/presentation/` for the slides |
+| `run_all.sh`, `run_all.sbatch` | Full pipeline locally, or named stages as one cluster job |
+| `jobs/` | `run_all_chain.py` (the pipeline as a chain of Slurm jobs) and `stage.sbatch`; development job scripts; `jobs/env.sh` sets up the environment for all of them |
+| `tests/` | Leakage and causality tests, ensembles, the test-prediction dry run, the generator and its diagnostics |
+| `docs/` | Project spec and course template; `CODE_TOUR.md` (how the code fits together), `ORAL_PREP.md`, `SUBMISSION_CHECKLIST.md`, `CODE_REVIEW.md` |
 
 ## Rules we follow
 
@@ -159,4 +183,15 @@ GPU runs execute one after another inside a job.
 
 ## Results
 
-_To be filled in._
+Test log loss (900 sequences, scored once; standard error about 0.043), next to the cross-validated
+score of the same prediction rule. All numbers, with their experiment ids, are in `REPORT_NUMBERS.md`.
+
+| Model | CV log loss | Test log loss |
+|---|---|---|
+| Uniform (baseline) | 2.6391 | 2.6391 |
+| Transition table (baseline) | 1.7820 | 1.8071 |
+| Template logistic regression (baseline) | 1.7326 | 1.7525 |
+| LightGBM (E056) | 1.4807 | 1.4788 |
+| GRU, 3 seeds averaged (E082 → E148) | 1.4362 | 1.4507 |
+| Transformer, 3 seeds averaged (E146 → E171) | 1.4442 | 1.4510 |
+| **Final ensemble** (LightGBM + GRU + Transformer, E169) | **1.4290** | **1.4414** |
