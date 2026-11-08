@@ -184,5 +184,7 @@ From `results/figures/`:
 Others that may fit: `report_3_model_comparison.png` (CV per model), `report_4_seq_ablations.png`,
 `report_6_generator_diagnostics.png`, `e082_loss_by_position_gap.png`, `val_loss_by_position.png`.
 
-`report_3_model_comparison.csv` and its figure still list round 1's E113 as the Transformer. E146 (the
-test-scored Transformer, #49) is in `report_5_transformer_choice.csv` and in sections 2–3 above.
+`report_3_model_comparison.csv` and its figure take the final models from `configs/final.yaml` (#54),
+so they list E146 as the Transformer: 1.4575 CV, the mean of its 3 seeds, temperature-scaled (job
+285158). The test-score table compares with the seed-averaged CV instead (E171, 1.4442), because the
+test predictions average the seeds.
