@@ -28,6 +28,8 @@ Another location can be used by setting `EVENTFLOW_DATA_DIR`. Verify you have th
 
 ## Setup
 
+For local runs. On a Slurm cluster, skip this: the jobs build `.venv` themselves (see below).
+
 ```bash
 python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
@@ -83,24 +85,43 @@ spec sanity-check baselines on the test set (E001–E003) come from
 `python -m src.run_baselines --config configs/baselines.yaml`.
 
 **From a fresh clone of the final version** (on a Slurm cluster; the commands run on the login node,
-the jobs do the work; the repository is private, so clone with an account or deploy key that has access):
+the jobs do the work). The repository is private: clone with an account or deploy key that has access.
+On mbzuai-hpc the deploy key's host alias is `github-eventflow` (see below).
 
 ```bash
-git clone https://github.com/dondurmaB/FinalProjectAI2210.git && cd FinalProjectAI2210
-git checkout v1.0-final
-# put the three CSVs in data/ (see Data), then:
+git clone --branch v1.0-final https://github.com/dondurmaB/FinalProjectAI2210.git FinalProjectAI2210
+#   on mbzuai-hpc: git clone --branch v1.0-final git@github-eventflow:dondurmaB/FinalProjectAI2210.git FinalProjectAI2210
+cd FinalProjectAI2210
+cp /path/to/eventflow_*.csv data/                     # the three CSVs (see Data)
+(cd data && sha256sum -c CHECKSUMS.sha256)           # all three must say OK
 mkdir -p logs
 python3 jobs/run_all_chain.py --mode final --dry-run   # print the plan
-python3 jobs/run_all_chain.py --mode final             # final models, test predictions and test score (~2 h)
+python3 jobs/run_all_chain.py --mode final             # final models, test predictions and test score
 python3 jobs/run_all_chain.py --mode full              # or: every reported experiment (~11.5 h)
 ```
 
-Both modes start from an empty `outputs/` (a fresh clone has none) and need the CSVs only: `--mode
-final` refits the final models from their committed run records. The test score can be computed once
-per `outputs/` folder (the lock `outputs/.test_scored`), so run the two modes in separate clones or
-empty `outputs/` in between. Without Slurm, `./run_all.sh final` or `./run_all.sh` runs the same stages
-in one process (the sequence models need a GPU to finish in reasonable time). The partitions in
-`jobs/run_all_chain.py` (`ws-ia`, `gpu`) are those of the MBZUAI cluster; change them for another cluster.
+- **Skip the Setup section on the cluster.** The first job builds `.venv` itself (`jobs/env.sh`). The
+  cluster's `python3` has no `ensurepip`, so `python3.12 -m venv .venv` from Setup fails there. The build
+  downloads about 3 GB (torch and its CUDA libraries) and runs inside the first job, whose limit is
+  1 hour. On a slow network, build it first with `sbatch jobs/00_env_check.sbatch` (it also runs the
+  checksums and tests) and start the chain with `--after <that job id>`.
+- **What `--mode final` took** from a fresh clone at `v1.0-final` (2026-11-09, jobs 285628–285631):
+  prep 17 min (including the 16-min venv build), GRU and Transformer finals 31 min on one GPU, LightGBM
+  refit 89 min, test predictions, score and baselines 2 min; queue waits come on top.
+- **Where the results are:** `outputs/results/tables/test_scores.csv` (the expected values are in
+  [Results](#results): ensemble 1.4414, GRU 1.4507, Transformer 1.4510, LightGBM 1.4788),
+  `outputs/results/tables/baselines.csv` (E001–E003) and the run records `outputs/experiments/runs/`
+  (E082, E146, E001–E003; E056's refit prints its per-fold scores next to the logged ones in its job
+  log). The fresh-clone run reproduced every one of these to within 1e-8, and the ensemble weights
+  (`test_ensemble_weights.csv`) to within 1e-6. The tracked records in `experiments/` are never changed
+  by a cluster run.
+- Both modes start from an empty `outputs/` (a fresh clone has none) and need the CSVs only: `--mode
+  final` refits the final models from their committed run records. The test score can be computed once
+  per `outputs/` folder (the lock `outputs/.test_scored`), so run the two modes in separate clones or
+  empty `outputs/` in between.
+- Without Slurm, `./run_all.sh final` or `./run_all.sh` runs the same stages in one process, after
+  Setup (the sequence models need a GPU to finish in reasonable time). The partitions in
+  `jobs/run_all_chain.py` (`ws-ia`, `gpu`) are those of the MBZUAI cluster; change them for another cluster.
 
 **On the MBZUAI cluster**, submit from the repo root. The jobs build `.venv` from
 `requirements.txt` on first use:
