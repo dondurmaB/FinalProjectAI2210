@@ -1,6 +1,6 @@
 {
  "date": "2026-11-05",
- "git_commit": "1f3dc79",
+ "git_commit": "10312c2",
  "exp_id": "E076",
  "model": "gru",
  "features": "event embedding + other categorical embeddings + 16 sensors + missing masks + log gap; history window 256",

@@ -1,7 +1,7 @@
 # Numbers for the report
 
 All numbers come from the final reproducibility run: `python3 jobs/run_all_chain.py --mode full` from an
-empty `outputs/` (jobs 278355–278361 at commit `1f3dc79`, then 280762–280765 at `05406f5`; DECISIONS #52,
+empty `outputs/` (jobs 278355–278361 at commit `10312c2`, then 280762–280765 at `9804ebf`; DECISIONS #52,
 #53). Every regenerated CV number equals the logged one to within 2e-8 (ensemble weights to within 1.7e-6).
 Log loss throughout; lower is better. Δ = new − reference, so a negative Δ means the new model is better.
 Fold-paired Δ: mean over the 5 frozen folds ± the std of the per-fold Δ, and the number of folds that agree

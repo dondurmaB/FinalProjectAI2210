@@ -1,6 +1,6 @@
 {
  "date": "2026-11-06",
- "git_commit": "05406f5",
+ "git_commit": "9804ebf",
  "exp_id": "E130",
  "model": "transformer",
  "features": "event embedding + other categorical embeddings + 16 sensors + missing masks + log gap; history window 64",

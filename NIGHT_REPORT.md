@@ -219,14 +219,14 @@ otherwise untouched, as asked.
 
 - The refit (job 269491) reproduces E056's logged fold scores (differences below 1e-14) and saved
   `E056.parquet` (cutoffs) and `E056_inner.parquet` (239,859 inner-validation rows, 5 folds).
-- Notebook 06 section 5 filled in and executed (job 269600, commit `725eb07`): the GRU beats LightGBM
+- Notebook 06 section 5 filled in and executed (job 269600, commit `e1c2252`): the GRU beats LightGBM
   on all 14 true next events, Δ −0.035 overall, 4–5/5 folds per class.
   - Largest per-example gains: CONTROL_ALERT −0.11, EMERGENCY_STOP −0.10, COMPONENT_REPLACED −0.09,
     COOLING_ACTIVATED −0.07.
   - Largest contributions to the total: COOLING_FAULT, MAINTENANCE_CHECK, EMERGENCY_STOP,
     COMPONENT_REPLACED, RECOVERY (−0.004 to −0.005 each); no single class explains the gain.
   - Smallest gains: TEMP_WARNING −0.012 (4/5), RECOVERY −0.013. No trend with cutoff position.
-- Your wording changes and the limitation paragraph are in (`ad87bd7`).
+- Your wording changes and the limitation paragraph are in (`5ebc18f`).
 
 ## 3. Compute used
 
@@ -252,7 +252,7 @@ Totals: **GPU ≈ 5.5 h** (budget 9), **CPU ≈ 19 h** (budget 30). Wall times f
 - **During the night: none.** Every job finished on its first submission.
 
 - **269480 (before the night):** the learning-rate warmup loop overwrote the next-gap batch variable (my bug,
-  from the generator commit); only the Transformer uses warmup. Fixed in `2968a20` with a test that fails
+  from the generator commit); only the Transformer uses warmup. Fixed in `780856a` with a test that fails
   without the fix; resubmitted as 269492.
 
 ## 5. Needs my decision
@@ -275,7 +275,7 @@ Totals: **GPU ≈ 5.5 h** (budget 9), **CPU ≈ 19 h** (budget 30). Wall times f
 
 ## 6. Cluster queue
 
-**At the end (03:53):** the queue is empty: no jobs of mine and none of yours. Last results commit: `8c2c658`; this report line is in the commit right after it (the last push of the night).
+**At the end (03:53):** the queue is empty: no jobs of mine and none of yours. Last results commit: `9dc5ded`; this report line is in the commit right after it (the last push of the night).
 
 Jobs not submitted by me, seen tonight (none were touched):
 - 23:12: none in the queue.

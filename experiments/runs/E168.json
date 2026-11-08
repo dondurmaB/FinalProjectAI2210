@@ -1,6 +1,6 @@
 {
  "date": "2026-11-06",
- "git_commit": "05406f5",
+ "git_commit": "9804ebf",
  "exp_id": "E168",
  "model": "ensemble",
  "features": "LightGBM E056 + GRU E082 (temperature-scaled, seeds log-averaged), log-probability",
