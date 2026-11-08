@@ -1,0 +1,16 @@
+{
+ "date": "2026-11-06",
+ "git_commit": "05406f5",
+ "exp_id": "E002",
+ "model": "uniform",
+ "features": "none",
+ "validation": "group_holdout 20% seqs, seed 2210; test-like = prefix 90-250",
+ "hyperparameters": {},
+ "val_logloss": 2.6390573296152584,
+ "val_logloss_testlike": 2.6390573296152575,
+ "test_logloss": 2.6390573296152584,
+ "notes": "spec sanity-check baseline; test scored by design",
+ "host": "ws-l1-001",
+ "slurm_job_id": "280765",
+ "details": {}
+}

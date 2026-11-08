@@ -1,6 +1,6 @@
 {
- "date": "2026-10-29",
- "git_commit": "2619917",
+ "date": "2026-11-05",
+ "git_commit": "1f3dc79",
  "exp_id": "E040",
  "model": "lightgbm",
  "features": "current+position+lags+counts+recency+time+sensors+missing (166 cols)",
@@ -24,8 +24,8 @@
  "val_testlike_std": 0.004450728504176378,
  "test_logloss": "",
  "notes": "hyperparameter search trial 8",
- "host": "ws-l4-004",
- "slurm_job_id": "254079",
+ "host": "ws-l1-004",
+ "slurm_job_id": "278429",
  "details": {
   "trial": 8,
   "config": {
@@ -50,10 +50,10 @@
    "4": 1.5298499494489668
   },
   "inner_val_logloss_per_fold": {
-   "0": 1.4748961686982822,
-   "1": 1.494708888566105,
+   "0": 1.4748961686982827,
+   "1": 1.4947088885661046,
    "2": 1.473679650613838,
-   "3": 1.4845800645215765,
+   "3": 1.484580064521576,
    "4": 1.479689746963165
   },
   "inner_val_logloss_mean": 1.4815109038725933,
@@ -64,6 +64,6 @@
    "3": 115,
    "4": 116
   },
-  "seconds": 539.2
+  "seconds": 591.3
  }
 }

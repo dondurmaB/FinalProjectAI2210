@@ -1,6 +1,6 @@
 {
- "date": "2026-10-29",
- "git_commit": "c05f850",
+ "date": "2026-11-05",
+ "git_commit": "1f3dc79",
  "exp_id": "E016",
  "model": "lightgbm",
  "features": "current+position (25 cols)",
@@ -21,11 +21,11 @@
  },
  "val_logloss": 1.7570450191094564,
  "val_logloss_testlike": 1.7184120386512571,
- "val_testlike_std": 0.005865040253862204,
+ "val_testlike_std": 0.005865040253862205,
  "test_logloss": "",
  "notes": "ablation: current + position",
- "host": "LM007585",
- "slurm_job_id": null,
+ "host": "ws-l1-004",
+ "slurm_job_id": "278356",
  "details": {
   "cutoff_per_fold": {
    "0": 1.7164833054677744,
@@ -49,11 +49,11 @@
    "4": 45
   },
   "inner_val_logloss_per_fold": {
-   "0": 1.703802255955878,
-   "1": 1.7226553400272027,
-   "2": 1.700445968115754,
-   "3": 1.7150102605660584,
-   "4": 1.7105117016007636
+   "0": 1.7038022559558799,
+   "1": 1.722655340027201,
+   "2": 1.7004459681157533,
+   "3": 1.7150102605660587,
+   "4": 1.7105117016007623
   },
   "n_train_rows_per_fold": {
    "0": 215296,
@@ -67,6 +67,6 @@
    "position": 0.06462555786670594
   },
   "n_features": 25,
-  "seconds": 64.1
+  "seconds": 34.8
  }
 }

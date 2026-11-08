@@ -1,6 +1,6 @@
 {
- "date": "2026-11-03",
- "git_commit": "421c9bc",
+ "date": "2026-11-06",
+ "git_commit": "05406f5",
  "exp_id": "E166",
  "model": "ensemble",
  "features": "LightGBM E056 + GRU E082 temperature-scaled, seeds averaged (log-probability) + Transformer E113 temperature-scaled, seeds averaged (log-probability); log-probability averaging",
@@ -25,69 +25,69 @@
   "weights": "convex, per fold (and per seed for per-seed members), fitted on inner validation"
  },
  "val_logloss": "",
- "val_logloss_testlike": 1.4327962447457365,
- "val_testlike_std": 0.006384117769195034,
+ "val_logloss_testlike": 1.4327962446672644,
+ "val_testlike_std": 0.00638411734349314,
  "test_logloss": "",
  "notes": "\u0394 vs GRU alone -0.0034 \u00b1 0.0007 (5/5 folds); table ensemble_seedavg.csv",
- "host": "ws-l1-008",
- "slurm_job_id": "275614",
+ "host": "ws-l1-001",
+ "slurm_job_id": "280765",
  "details": {
   "cutoff_per_fold": {
-   "0": 1.4257574448368606,
-   "1": 1.442056859973803,
-   "2": 1.4287358999269042,
-   "3": 1.4359004173650076,
-   "4": 1.4315306016261065
+   "0": 1.4257574450399901,
+   "1": 1.4420568589652116,
+   "2": 1.4287359001192255,
+   "3": 1.43590041758455,
+   "4": 1.4315306016273437
   },
   "paired_delta_vs_best_single": {
    "reference": "GRU",
-   "delta": -0.003424640973226234,
-   "delta_std": 0.000703957813603705,
+   "delta": -0.0034246410516984406,
+   "delta_std": 0.0007039579460861689,
    "same_sign_folds": 5,
    "n_folds": 5,
    "per_fold": {
-    "0": -0.002790047509107607,
-    "1": -0.003622658868411177,
-    "2": -0.0025860305587925847,
-    "3": -0.0039527136733323864,
-    "4": -0.004171754256487414
+    "0": -0.002790047305978094,
+    "1": -0.0036226598770026097,
+    "2": -0.0025860303664713147,
+    "3": -0.003952713453790002,
+    "4": -0.004171754255250182
    }
   },
   "weights": [
    {
     "seed": null,
     "fold": 0,
-    "LightGBM": 0.21457348281411331,
-    "GRU": 0.7854265171858867,
+    "LightGBM": 0.2145735625284828,
+    "GRU": 0.7854264374715172,
     "Transformer": 0.0
    },
    {
     "seed": null,
     "fold": 1,
-    "LightGBM": 0.1864303693258969,
-    "GRU": 0.8103085884263793,
-    "Transformer": 0.0032610422477237287
+    "LightGBM": 0.18643057502174726,
+    "GRU": 0.8103082293916842,
+    "Transformer": 0.0032611955865685994
    },
    {
     "seed": null,
     "fold": 2,
-    "LightGBM": 0.17474217871983105,
-    "GRU": 0.8124280931182382,
-    "Transformer": 0.012829728161930816
+    "LightGBM": 0.17474204242994673,
+    "GRU": 0.812428066368971,
+    "Transformer": 0.012829891201082189
    },
    {
     "seed": null,
     "fold": 3,
-    "LightGBM": 0.2017946866857153,
-    "GRU": 0.7982053133142846,
-    "Transformer": 3.2689029396998696e-18
+    "LightGBM": 0.20179464132569458,
+    "GRU": 0.7982053586743055,
+    "Transformer": 3.2913285759253996e-18
    },
    {
     "seed": null,
     "fold": 4,
-    "LightGBM": 0.21809987841382544,
-    "GRU": 0.7819001215861746,
-    "Transformer": 0.0
+    "LightGBM": 0.21809987800173813,
+    "GRU": 0.781900121998262,
+    "Transformer": 3.49537482215035e-19
    }
   ]
  }

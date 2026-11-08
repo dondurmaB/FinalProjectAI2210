@@ -1,6 +1,6 @@
 {
- "date": "2026-11-04",
- "git_commit": "6d9cb22",
+ "date": "2026-11-06",
+ "git_commit": "05406f5",
  "exp_id": "E171",
  "model": "seed average",
  "features": "transformer E146, its 3 seeds temperature-scaled, then log-probability averaging",
@@ -20,8 +20,8 @@
  "val_testlike_std": 0.008539051016413023,
  "test_logloss": "",
  "notes": "\u0394 vs the single-seed mean -0.0132 \u00b1 0.0005 (5/5 folds); table seed_average.csv",
- "host": "ws-l1-004",
- "slurm_job_id": "276825",
+ "host": "ws-l1-001",
+ "slurm_job_id": "280765",
  "details": {
   "cutoff_per_fold": {
    "0": 1.4331971288047254,

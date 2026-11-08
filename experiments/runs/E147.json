@@ -1,6 +1,6 @@
 {
- "date": "2026-11-03",
- "git_commit": "813d6ab",
+ "date": "2026-11-06",
+ "git_commit": "05406f5",
  "exp_id": "E147",
  "model": "seed average",
  "features": "gru E082, its 3 seeds temperature-scaled, then probability averaging",
@@ -20,8 +20,8 @@
  "val_testlike_std": 0.0068215944313691984,
  "test_logloss": "",
  "notes": "\u0394 vs the single-seed mean -0.0089 \u00b1 0.0006 (5/5 folds); table seed_average.csv",
- "host": "ws-l1-011",
- "slurm_job_id": "275603",
+ "host": "ws-l1-001",
+ "slurm_job_id": "280765",
  "details": {
   "cutoff_per_fold": {
    "0": 1.428843492537694,

@@ -1,6 +1,6 @@
 {
- "date": "2026-11-03",
- "git_commit": "421c9bc",
+ "date": "2026-11-06",
+ "git_commit": "05406f5",
  "exp_id": "E163",
  "model": "ensemble",
  "features": "GRU E082 temperature-scaled, seeds averaged (log-probability) + Transformer E113 temperature-scaled, seeds averaged (log-probability); probability averaging",
@@ -26,8 +26,8 @@
  "val_testlike_std": 0.006907993492372678,
  "test_logloss": "",
  "notes": "\u0394 vs GRU alone -0.0005 \u00b1 0.0003 (5/5 folds); table ensemble_seedavg.csv",
- "host": "ws-l1-008",
- "slurm_job_id": "275614",
+ "host": "ws-l1-001",
+ "slurm_job_id": "280765",
  "details": {
   "cutoff_per_fold": {
    "0": 1.4278243042042238,

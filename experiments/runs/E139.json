@@ -1,6 +1,6 @@
 {
- "date": "2026-11-03",
- "git_commit": "813d6ab",
+ "date": "2026-11-06",
+ "git_commit": "05406f5",
  "exp_id": "E139",
  "model": "transformer",
  "features": "event embedding + other categorical embeddings + 16 sensors + missing masks + log gap; history window 64",
@@ -40,7 +40,7 @@
  "test_logloss": "",
  "notes": "random-search trial 17: {'model_params.d_model': 128, 'model_params.layers': 3, 'model_params.heads': 4, 'model_params.ff_mult': 4, 'model_params.dropout': 0.3, 'model_params.event_dim': 32, 'train.lr': 0.0011, 'train.weight_decay': 0.0, 'train.batch_size': 128, 'window': 64, 'model_params.positions': False}; temperature scaling \u0394 -0.0021, ECE 0.0233 -> 0.0070",
  "host": "gpu-01",
- "slurm_job_id": "275604",
+ "slurm_job_id": "280763",
  "details": {
   "cutoff_per_fold": {
    "0": 1.4961185040544949
@@ -110,7 +110,7 @@
       "train_loss": 1.6898506235966884,
       "inner_val_loss": 1.612795980413142,
       "lr": 0.001056,
-      "seconds": 2.4
+      "seconds": 1.9
      },
      {
       "epoch": 5,
@@ -180,14 +180,14 @@
       "train_loss": 1.6074032230268456,
       "inner_val_loss": 1.5417229266719363,
       "lr": 0.0011,
-      "seconds": 2.7
+      "seconds": 1.9
      },
      {
       "epoch": 15,
       "train_loss": 1.6052096621133451,
       "inner_val_loss": 1.5371312765063696,
       "lr": 0.0011,
-      "seconds": 2.0
+      "seconds": 1.9
      },
      {
       "epoch": 16,
@@ -439,7 +439,7 @@
       "train_loss": 1.5504541859426233,
       "inner_val_loss": 1.4943492888744374,
       "lr": 0.000275,
-      "seconds": 1.9
+      "seconds": 2.0
      },
      {
       "epoch": 52,
@@ -467,7 +467,7 @@
       "train_loss": 1.5479051842175546,
       "inner_val_loss": 1.4937427087022654,
       "lr": 0.0001375,
-      "seconds": 1.9
+      "seconds": 2.0
      },
      {
       "epoch": 56,
@@ -510,7 +510,7 @@
     "n_inner_val": 520,
     "n_num_inputs": 33,
     "n_params": 609006,
-    "seconds": 121.4
+    "seconds": 119.3
    }
   ],
   "config": {
@@ -555,9 +555,10 @@
   "cudnn": 91002,
   "cpu_threads": 8,
   "gpu": "NVIDIA RTX 5000 Ada Generation",
-  "cuda_visible_devices": "5",
+  "cuda_visible_devices": "6",
   "gpu_memory_free_gb": 30.9,
   "gpu_memory_total_gb": 31.5,
-  "seconds": 121.6
+  "seconds": 119.6,
+  "oom_retries": []
  }
 }

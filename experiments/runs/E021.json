@@ -1,6 +1,6 @@
 {
- "date": "2026-10-29",
- "git_commit": "c05f850",
+ "date": "2026-11-05",
+ "git_commit": "1f3dc79",
  "exp_id": "E021",
  "model": "lightgbm",
  "features": "current+sensors (77 cols)",
@@ -21,11 +21,11 @@
  },
  "val_logloss": 1.730755128556348,
  "val_logloss_testlike": 1.6822349762277724,
- "val_testlike_std": 0.004955928524593931,
+ "val_testlike_std": 0.00495592852459393,
  "test_logloss": "",
  "notes": "ablation: current + sensors",
- "host": "LM007585",
- "slurm_job_id": null,
+ "host": "ws-l1-004",
+ "slurm_job_id": "278356",
  "details": {
   "cutoff_per_fold": {
    "0": 1.6791118194423236,
@@ -49,11 +49,11 @@
    "4": 60
   },
   "inner_val_logloss_per_fold": {
-   "0": 1.6689102879291473,
-   "1": 1.686743592900442,
-   "2": 1.6643848116484699,
-   "3": 1.6771559249176493,
-   "4": 1.6732432039910263
+   "0": 1.6689102879291469,
+   "1": 1.6867435929004408,
+   "2": 1.6643848116484696,
+   "3": 1.6771559249176489,
+   "4": 1.6732432039910279
   },
   "n_train_rows_per_fold": {
    "0": 215296,
@@ -67,6 +67,6 @@
    "sensors": 0.3253127015890629
   },
   "n_features": 77,
-  "seconds": 92.3
+  "seconds": 70.4
  }
 }

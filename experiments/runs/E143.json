@@ -1,6 +1,6 @@
 {
- "date": "2026-11-03",
- "git_commit": "813d6ab",
+ "date": "2026-11-06",
+ "git_commit": "05406f5",
  "exp_id": "E143",
  "model": "transformer",
  "features": "event embedding + other categorical embeddings + 16 sensors + missing masks + log gap; history window 32",
@@ -40,7 +40,7 @@
  "test_logloss": "",
  "notes": "random-search trial 21: {'model_params.d_model': 256, 'model_params.layers': 2, 'model_params.heads': 2, 'model_params.ff_mult': 4, 'model_params.dropout': 0.0, 'model_params.event_dim': 16, 'train.lr': 0.0011, 'train.weight_decay': 0.0, 'train.batch_size': 64, 'window': 32, 'model_params.positions': False}; temperature scaling \u0394 -0.0019, ECE 0.0336 -> 0.0171",
  "host": "gpu-01",
- "slurm_job_id": "275604",
+ "slurm_job_id": "280763",
  "details": {
   "cutoff_per_fold": {
    "0": 1.5397365463521147
@@ -89,14 +89,14 @@
       "train_loss": 1.8369683648392114,
       "inner_val_loss": 1.6404250442898556,
       "lr": 0.0005555,
-      "seconds": 1.9
+      "seconds": 2.0
      },
      {
       "epoch": 2,
       "train_loss": 1.6300831667079125,
       "inner_val_loss": 1.5709327543168068,
       "lr": 0.0011,
-      "seconds": 2.0
+      "seconds": 2.1
      },
      {
       "epoch": 3,
@@ -117,14 +117,14 @@
       "train_loss": 1.5689218202184487,
       "inner_val_loss": 1.538160179520116,
       "lr": 0.0011,
-      "seconds": 2.0
+      "seconds": 2.1
      },
      {
       "epoch": 6,
       "train_loss": 1.5590321414056183,
       "inner_val_loss": 1.532470347798857,
       "lr": 0.0011,
-      "seconds": 3.5
+      "seconds": 2.0
      },
      {
       "epoch": 7,
@@ -138,56 +138,56 @@
       "train_loss": 1.5434535711997204,
       "inner_val_loss": 1.533165217980561,
       "lr": 0.0011,
-      "seconds": 1.9
+      "seconds": 2.1
      },
      {
       "epoch": 9,
       "train_loss": 1.5353695081277157,
       "inner_val_loss": 1.5296887178618026,
       "lr": 0.0011,
-      "seconds": 2.0
+      "seconds": 2.1
      },
      {
       "epoch": 10,
       "train_loss": 1.529235923695738,
       "inner_val_loss": 1.5367044362664484,
       "lr": 0.0011,
-      "seconds": 2.0
+      "seconds": 2.1
      },
      {
       "epoch": 11,
       "train_loss": 1.5206305542784309,
       "inner_val_loss": 1.5336318480397328,
       "lr": 0.0011,
-      "seconds": 1.9
+      "seconds": 2.1
      },
      {
       "epoch": 12,
       "train_loss": 1.5114890497504738,
       "inner_val_loss": 1.5504099139738248,
       "lr": 0.00055,
-      "seconds": 1.9
+      "seconds": 2.0
      },
      {
       "epoch": 13,
       "train_loss": 1.478372202350782,
       "inner_val_loss": 1.5560908817104468,
       "lr": 0.00055,
-      "seconds": 2.0
+      "seconds": 2.1
      },
      {
       "epoch": 14,
       "train_loss": 1.4636572046280472,
       "inner_val_loss": 1.5639884617574893,
       "lr": 0.00055,
-      "seconds": 1.9
+      "seconds": 2.3
      },
      {
       "epoch": 15,
       "train_loss": 1.4494072701996883,
       "inner_val_loss": 1.5784644018750593,
       "lr": 0.000275,
-      "seconds": 3.6
+      "seconds": 2.0
      }
     ],
     "all_positions_logloss": 1.583348244522367,
@@ -195,7 +195,7 @@
     "n_inner_val": 520,
     "n_num_inputs": 33,
     "n_params": 1602942,
-    "seconds": 36.5
+    "seconds": 34.8
    }
   ],
   "config": {
@@ -240,9 +240,10 @@
   "cudnn": 91002,
   "cpu_threads": 8,
   "gpu": "NVIDIA RTX 5000 Ada Generation",
-  "cuda_visible_devices": "5",
+  "cuda_visible_devices": "6",
   "gpu_memory_free_gb": 30.9,
   "gpu_memory_total_gb": 31.5,
-  "seconds": 36.7
+  "seconds": 35.0,
+  "oom_retries": []
  }
 }

@@ -1,6 +1,6 @@
 {
- "date": "2026-10-29",
- "git_commit": "346e017",
+ "date": "2026-11-05",
+ "git_commit": "1f3dc79",
  "exp_id": "E007",
  "model": "transition_table",
  "features": "current event_type",
@@ -13,8 +13,8 @@
  "val_testlike_std": 0.005703680024016974,
  "test_logloss": "",
  "notes": "training-position check",
- "host": "ws-l1-003",
- "slurm_job_id": "253398",
+ "host": "ws-l1-004",
+ "slurm_job_id": "278355",
  "details": {
   "cutoff_per_fold": {
    "0": 1.7816062760788574,
@@ -33,6 +33,6 @@
   "all_positions_std": 0.0029585181746106283,
   "n_cutoff_examples": 32500,
   "train_positions": "positions with prefix >= 30",
-  "seconds": 1.7
+  "seconds": 1.8
  }
 }

@@ -1,0 +1,18 @@
+{
+ "date": "2026-11-06",
+ "git_commit": "05406f5",
+ "exp_id": "E003",
+ "model": "transition_table",
+ "features": "current event_type",
+ "validation": "group_holdout 20% seqs, seed 2210; test-like = prefix 90-250",
+ "hyperparameters": {
+  "alpha": 1.0
+ },
+ "val_logloss": 1.8386324037246344,
+ "val_logloss_testlike": 1.7752505245039572,
+ "test_logloss": 1.8070733215885757,
+ "notes": "spec sanity-check baseline; test scored by design",
+ "host": "ws-l1-001",
+ "slurm_job_id": "280765",
+ "details": {}
+}

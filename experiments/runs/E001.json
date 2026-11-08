@@ -1,0 +1,18 @@
+{
+ "date": "2026-11-06",
+ "git_commit": "05406f5",
+ "exp_id": "E001",
+ "model": "template_logreg",
+ "features": "current row: 6 categoricals + raw numerics",
+ "validation": "group_holdout 20% seqs, seed 2210; test-like = prefix 90-250",
+ "hyperparameters": {
+  "max_iter": 400
+ },
+ "val_logloss": 1.7907218431462928,
+ "val_logloss_testlike": 1.729989459345345,
+ "test_logloss": 1.7524987488304875,
+ "notes": "spec sanity-check baseline; test scored by design",
+ "host": "ws-l1-001",
+ "slurm_job_id": "280765",
+ "details": {}
+}

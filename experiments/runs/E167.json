@@ -1,6 +1,6 @@
 {
- "date": "2026-11-03",
- "git_commit": "813d6ab",
+ "date": "2026-11-06",
+ "git_commit": "05406f5",
  "exp_id": "E167",
  "model": "ensemble",
  "features": "LightGBM E056 + GRU E082 (temperature-scaled, seeds log-averaged), log-probability",
@@ -15,67 +15,67 @@
   "split": "each fold's inner-validation systems halved at random (seeded)"
  },
  "val_logloss": "",
- "val_logloss_testlike": 1.432853272169116,
- "val_testlike_std": 0.006395520343558814,
+ "val_logloss_testlike": 1.432853272297909,
+ "val_testlike_std": 0.006395520528218778,
  "test_logloss": "",
  "notes": "robustness check, temperatures A, weights B: \u0394 vs the standard fit +0.00006 \u00b1 0.00005; table ensemble_check.csv",
- "host": "ws-l1-011",
- "slurm_job_id": "275603",
+ "host": "ws-l1-001",
+ "slurm_job_id": "280765",
  "details": {
   "cutoff_per_fold": {
-   "0": 1.425858469909,
-   "1": 1.4421524034576756,
-   "2": 1.428755201368655,
-   "3": 1.4359644918783205,
-   "4": 1.4315357942319293
+   "0": 1.4258584700101562,
+   "1": 1.4421524042305218,
+   "2": 1.42875520142915,
+   "3": 1.4359644914515353,
+   "4": 1.431535794368182
   },
   "paired_delta_vs_standard": {
-   "delta": 5.8876871033630704e-05,
-   "delta_std": 4.690644682071705e-05,
+   "delta": 5.887697822934967e-05,
+   "delta_std": 4.690653097385278e-05,
    "same_sign_folds": 5,
    "n_folds": 5,
    "per_fold": {
-    "0": 0.00010102495802866152,
-    "1": 0.00010729701697331784,
-    "2": 1.6795429550020557e-05,
-    "3": 6.407456099855047e-05,
-    "4": 5.192389617603155e-06
+    "0": 0.00010102505254994121,
+    "1": 0.00010729758552963098,
+    "2": 1.6795423945836774e-05,
+    "3": 6.407417917464464e-05,
+    "4": 5.192649946694772e-06
    }
   },
   "weights": [
    {
     "variant": "temperatures A, weights B",
     "fold": 0,
-    "LightGBM": 0.20866549249385827,
-    "GRU": 0.7913345075061418,
+    "LightGBM": 0.2086655426724294,
+    "GRU": 0.7913344573275707,
     "inner systems A": 260
    },
    {
     "variant": "temperatures A, weights B",
     "fold": 1,
-    "LightGBM": 0.17485900085110156,
-    "GRU": 0.8251409991488985,
+    "LightGBM": 0.1748589007832811,
+    "GRU": 0.8251410992167189,
     "inner systems A": 260
    },
    {
     "variant": "temperatures A, weights B",
     "fold": 2,
-    "LightGBM": 0.17845036590304425,
-    "GRU": 0.8215496340969558,
+    "LightGBM": 0.1784503343277337,
+    "GRU": 0.8215496656722664,
     "inner systems A": 260
    },
    {
     "variant": "temperatures A, weights B",
     "fold": 3,
-    "LightGBM": 0.19195491829819092,
-    "GRU": 0.8080450817018091,
+    "LightGBM": 0.19195498192030708,
+    "GRU": 0.808045018079693,
     "inner systems A": 260
    },
    {
     "variant": "temperatures A, weights B",
     "fold": 4,
-    "LightGBM": 0.21342293334576165,
-    "GRU": 0.7865770666542383,
+    "LightGBM": 0.21342289685239701,
+    "GRU": 0.7865771031476031,
     "inner systems A": 260
    }
   ]

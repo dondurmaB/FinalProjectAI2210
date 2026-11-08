@@ -1,6 +1,6 @@
 {
- "date": "2026-11-03",
- "git_commit": "421c9bc",
+ "date": "2026-11-06",
+ "git_commit": "05406f5",
  "exp_id": "E161",
  "model": "ensemble",
  "features": "LightGBM E056 + Transformer E113 temperature-scaled, seeds averaged (log-probability); probability averaging",
@@ -22,64 +22,64 @@
   "weights": "convex, per fold (and per seed for per-seed members), fitted on inner validation"
  },
  "val_logloss": "",
- "val_logloss_testlike": 1.4642445813520333,
- "val_testlike_std": 0.006442064372030308,
+ "val_logloss_testlike": 1.464244581184969,
+ "val_testlike_std": 0.0064420640673993725,
  "test_logloss": "",
  "notes": "\u0394 vs GRU alone +0.0280 \u00b1 0.0019 (5/5 folds); table ensemble_seedavg.csv",
- "host": "ws-l1-008",
- "slurm_job_id": "275614",
+ "host": "ws-l1-001",
+ "slurm_job_id": "280765",
  "details": {
   "cutoff_per_fold": {
-   "0": 1.457009129356629,
-   "1": 1.474255377514629,
-   "2": 1.4606299866029888,
-   "3": 1.4645761664893402,
-   "4": 1.4647522467965783
+   "0": 1.457009129067088,
+   "1": 1.4742553766469357,
+   "2": 1.4606299869479782,
+   "3": 1.4645761664879653,
+   "4": 1.4647522467748788
   },
   "paired_delta_vs_best_single": {
    "reference": "GRU",
-   "delta": 0.028023695633070434,
-   "delta_std": 0.001877078375942772,
+   "delta": 0.02802369546600656,
+   "delta_std": 0.0018770783518962388,
    "same_sign_folds": 5,
    "n_folds": 5,
    "per_fold": {
-    "0": 0.028461637010660734,
-    "1": 0.028575858672414745,
-    "2": 0.029308056117292036,
-    "3": 0.024723035451000186,
-    "4": 0.029049890913984466
+    "0": 0.028461636721119676,
+    "1": 0.028575857804721494,
+    "2": 0.029308056462281407,
+    "3": 0.024723035449625286,
+    "4": 0.029049890892284935
    }
   },
   "weights": [
    {
     "seed": null,
     "fold": 0,
-    "LightGBM": 0.5090798576818192,
-    "Transformer": 0.4909201423181809
+    "LightGBM": 0.5090798175490121,
+    "Transformer": 0.49092018245098795
    },
    {
     "seed": null,
     "fold": 1,
-    "LightGBM": 0.4739712609831926,
-    "Transformer": 0.5260287390168075
+    "LightGBM": 0.47397135172845845,
+    "Transformer": 0.5260286482715416
    },
    {
     "seed": null,
     "fold": 2,
-    "LightGBM": 0.4556324433656543,
-    "Transformer": 0.5443675566343458
+    "LightGBM": 0.4556323413003926,
+    "Transformer": 0.5443676586996075
    },
    {
     "seed": null,
     "fold": 3,
-    "LightGBM": 0.5027249319208816,
-    "Transformer": 0.4972750680791184
+    "LightGBM": 0.5027248900346223,
+    "Transformer": 0.4972751099653777
    },
    {
     "seed": null,
     "fold": 4,
-    "LightGBM": 0.5076223838999703,
-    "Transformer": 0.4923776161000298
+    "LightGBM": 0.5076223871863982,
+    "Transformer": 0.49237761281360176
    }
   ]
  }
