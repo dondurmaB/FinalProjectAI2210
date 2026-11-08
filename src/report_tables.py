@@ -10,6 +10,7 @@ import shutil
 
 import numpy as np
 import pandas as pd
+import yaml
 
 from src.data import OUTPUT_ROOT, REPO_ROOT
 from src.evaluation import paired_delta
@@ -19,8 +20,12 @@ TABLES = OUTPUT_ROOT / "results" / "tables"
 FIGURES = OUTPUT_ROOT / "results" / "figures"
 
 BASELINES = {"uniform": "E004", "transition table": "E005", "template logistic regression": "E006"}
-FINALS = {"LightGBM": ("E056", False), "GRU": ("E082", True), "Transformer": ("E113", None)}
-# shared ablations: (GRU run, Transformer run); seed-matched against each final's seed-0 run
+# The final model of each family and whether it is reported temperature-scaled: those of configs/final.yaml,
+# the same models as the test predictions (the Transformer is E146 under rule #49).
+FINALS = {name: (f["exp"], f["temperature"]) for name, f in
+          yaml.safe_load((REPO_ROOT / "configs" / "final.yaml").read_text())["families"].items()}
+# shared ablations: (GRU run, Transformer run); seed-matched against each final's seed-0 run. The
+# Transformer ablations were run against round 1's E113 (DECISIONS #39), so they stay compared with E113.
 ABLATIONS = {"− sensors": ("E084", "E114"), "− time gaps": ("E085", "E115"), "window 32": ("E086", "E116"),
              "window 128": ("E087", "E117"), "events + gaps only": ("E088", "E118"),
              "+ LightGBM features (3 seeds)": ("E083", None),
