@@ -6,6 +6,9 @@ chronological event history. Metric: multiclass log loss (lower is better).
 Reference test scores: uniform ≈ 2.64, previous-event transition table ≈ 1.81,
 template logistic regression ≈ 1.75.
 
+**The final results are at the git tag `v1.0-final`** (on `main`). The numbers in the report are
+listed in `REPORT_NUMBERS.md`, and how they were reached in `DECISIONS.md`.
+
 ## Data
 
 The CSVs are not committed. Download the EventFlow release from the course LMS and place the
@@ -55,6 +58,26 @@ Each experiment adds a row to `experiments/experiment_log.csv` and writes
 `experiments/runs/<id>.json`, which records the host and Slurm job that produced it. The three
 spec sanity-check baselines on the test set (E001–E003) come from
 `python -m src.run_baselines --config configs/baselines.yaml`.
+
+**From a fresh clone of the final version** (on a Slurm cluster; the commands run on the login node,
+the jobs do the work; the repository is private, so clone with an account or deploy key that has access):
+
+```bash
+git clone https://github.com/dondurmaB/FinalProjectAI2210.git && cd FinalProjectAI2210
+git checkout v1.0-final
+# put the three CSVs in data/ (see Data), then:
+mkdir -p logs
+python3 jobs/run_all_chain.py --mode final --dry-run   # print the plan
+python3 jobs/run_all_chain.py --mode final             # final models, test predictions and test score (~2 h)
+python3 jobs/run_all_chain.py --mode full              # or: every reported experiment (~11.5 h)
+```
+
+Both modes start from an empty `outputs/` (a fresh clone has none) and need the CSVs only: `--mode
+final` refits the final models from their committed run records. The test score can be computed once
+per `outputs/` folder (the lock `outputs/.test_scored`), so run the two modes in separate clones or
+empty `outputs/` in between. Without Slurm, `./run_all.sh final` or `./run_all.sh` runs the same stages
+in one process (the sequence models need a GPU to finish in reasonable time). The partitions in
+`jobs/run_all_chain.py` (`ws-ia`, `gpu`) are those of the MBZUAI cluster; change them for another cluster.
 
 **On the MBZUAI cluster**, submit from the repo root. The jobs build `.venv` from
 `requirements.txt` on first use:
