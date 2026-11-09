@@ -66,11 +66,11 @@ numbered notebooks headless and stopping at the first error:
 | `transformer_final2` | the final Transformer, models saved | E146 |
 | `generation_eval` | `src/generate.py`: rollouts and diagnostics against both references | `results/tables/generation_*` |
 | `generation_stress` | 100-event rollouts (`GENERATION_NOTES.md`) | `results/tables/generation_stress_*` |
-| `error_analysis` | `notebooks/06_error_analysis.ipynb` | `results/tables/e082_*`, `results/figures/e082_*` |
 | `seed_average` | `src/seed_average.py` | E147–E150, E170–E171 |
 | `ensemble` | `src/ensemble.py` | E151–E166 |
 | `ensemble_check` | `src/ensemble_check.py` | E167–E168 |
 | `ensemble_inclusion` | `src/ensemble_inclusion.py`: the final ensemble (DECISIONS #46, #49) | E169 |
+| `error_analysis` | `notebooks/06_error_analysis.ipynb`: the final GRU (E082) and the final ensemble (E169) | `results/tables/e082_*`, `e169_*`, `results/figures/e082_*`, `e169_*` |
 | `test_predictions` | `src/predict_test.py`: test predictions from the saved fold models (no labels) | `results/predictions/test/` |
 | `test_score` | `src/test_score.py`: scores the test predictions, once | `results/tables/test_scores.csv` |
 | `baselines` | `src/run_baselines.py`: the spec's baselines on the test set | E001–E003 |

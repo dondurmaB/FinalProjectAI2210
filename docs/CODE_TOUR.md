@@ -70,15 +70,16 @@ Options of the chain: `--dry-run` (print the plan only), `--from <job>` (resume 
 | `transformer_final2` | `train_seq --run E146 --save-models` | **E146** | |
 | `generation_eval` | `src/generate.py --run E120 --run E121 --sweep E120` | `generation_diagnostics_fold0.csv`, examples, event-head table | generator models |
 | `generation_stress` | `src/generate.py --stress E120` | `generation_stress_*` (100-event rollouts) | |
-| `error_analysis` | `notebooks/06_error_analysis.ipynb` | `e082_*` tables and figures | E082 and E056 predictions |
 | `seed_average` | `src/seed_average.py` | **E147–E150** (E082, E113), **E170–E171** (E146) | saved predictions |
 | `ensemble` | `src/ensemble.py` | **E151–E158** (per-seed members), **E159–E166** (seed-averaged members) | saved predictions |
 | `ensemble_check` | `src/ensemble_check.py` | **E167–E168** (temperatures and weights on separate halves) | |
 | `ensemble_inclusion` | `src/ensemble_inclusion.py E146 --compare E113` | **E169** (final ensemble); checks `configs/final.yaml` | inner predictions |
+| `error_analysis` | `notebooks/06_error_analysis.ipynb` | `e082_*` and `e169_*` tables and figures | E056, E082, E146 predictions; E148 and E169 run records |
 | `test_predictions` | `src/predict_test.py` | `results/predictions/test/*.parquet`, `test_ensemble_weights.csv` | saved fold models, test inputs (no labels) |
 | `test_score` | `src/test_score.py` | `test_scores.csv`; the lock `outputs/.test_scored` | **test labels** (once) |
 | `baselines` | `src/run_baselines.py --config configs/baselines.yaml` | **E001–E003** (spec baselines, test scored by design) | train, test, labels |
 | `report_tables` | `src/report_tables.py` | `report_*.csv`, `report_*.png` | run records, other stages' tables |
+| `presentation_figures` | `src/presentation_figures.py` | `results/figures/presentation/*.png` (slides) | run records, other stages' tables |
 
 ## Modules (`src/`)
 
@@ -147,7 +148,7 @@ Options of the chain: `--dry-run` (print the plan only), `--from <job>` (resume 
 | `02_validation.ipynb` | folds and frozen cutoffs, why the weighting, baselines re-scored (E004–E012), whether validation tracks the test | `folds_cutoffs.csv`, `validation_baselines.csv`, `val_cutoff_lengths.png`, `val_loss_by_position.png` |
 | `03_lightgbm.ipynb` | feature groups, leakage check, defaults, LightGBM vs baselines, feature-group ablations | `lgbm_vs_baselines.csv`, `lgbm_ablation_*.csv` (→ `report_2`), `lgbm_group_gain.png` |
 | `03b_lightgbm_tuning.ipynb` | search table, final LightGBM E056, calibration E057 | `lgbm_search.csv`, `lgbm_calibration.*` |
-| `06_error_analysis.ipynb` | final GRU per class, confusions, loss by position and gap, worst examples, GRU vs LightGBM per class | `e082_*` tables, `e082_loss_by_class.png` (Figure 2), `e082_confusion.png`, `e082_loss_by_position_gap.png` |
+| `06_error_analysis.ipynb` | final GRU per class, confusions, loss by position and gap, worst examples, GRU vs LightGBM per class; section 6: the final ensemble E169 per class, by last event, worst cases, calibration, and fold-paired against the seed-averaged GRU E148 | `e082_*` tables, `e082_loss_by_class.png` (Figure 2), `e082_confusion.png`, `e082_loss_by_position_gap.png`; `e169_*` tables, `e169_loss_by_class.png`, `e169_vs_e148_per_class.png` |
 
 Executed copies of the notebooks go to `outputs/notebooks/` on the cluster.
 
