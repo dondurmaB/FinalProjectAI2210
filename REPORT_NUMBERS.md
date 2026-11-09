@@ -182,9 +182,85 @@ From `results/figures/`:
   event; numbers in `results/tables/e082_vs_e056_per_class.csv`).
 
 Others that may fit: `report_3_model_comparison.png` (CV per model), `report_4_seq_ablations.png`,
-`report_6_generator_diagnostics.png`, `e082_loss_by_position_gap.png`, `val_loss_by_position.png`.
+`report_6_generator_diagnostics.png`, `e082_loss_by_position_gap.png`, `val_loss_by_position.png`, and for
+the final ensemble (§10) `e169_loss_by_class.png` and `e169_vs_e148_per_class.png`.
 
 `report_3_model_comparison.csv` and its figure take the final models from `configs/final.yaml` (#54),
 so they list E146 as the Transformer: 1.4575 CV, the mean of its 3 seeds, temperature-scaled (job
 285158). The test-score table compares with the seed-averaged CV instead (E171, 1.4442), because the
 test predictions average the seeds.
+
+## 10. Error analysis of the final ensemble (E169, CV predictions)
+
+Notebook 06, section 6 (job 286439; DECISIONS #55). The ensemble is rebuilt from its members' saved
+cutoff and inner-validation predictions with `src/ensemble.py`'s functions; its per-fold scores equal
+E169's logged ones (to 1e-9) and the refitted weights equal the logged weights. Compared with the
+seed-averaged GRU E148, the GRU as it enters the ensemble. Tables: `results/tables/e169_*.csv`.
+
+**Overall.** E169 1.4290 vs E148 1.4362: Δ −0.0072, 5/5 folds (per fold −0.0080, −0.0061, −0.0063,
+−0.0086, −0.0069). Top-1 accuracy 0.539 vs 0.537.
+
+**By group of true next events** (fold-paired Δ = E169 − E148; contribution = share × Δ):
+
+| Group | Share of examples | Share of E169's loss | E148 loss | E169 loss | Δ | Folds | Contribution |
+|---|---|---|---|---|---|---|---|
+| Rare: CONTROL_ALERT, ROUTINE_CHECK, PRESSURE_WARNING, SENSOR_RESET, LOAD_DECREASE (< 2% each) | 6.4% | 16.0% | 3.580 | 3.563 | −0.0171 ± 0.0121 | 5/5 | −0.0011 |
+| Warning/check: MAINTENANCE_CHECK, VIBRATION_WARNING, TEMP_WARNING | 36.7% | 39.1% | 1.523 | 1.520 | −0.0035 ± 0.0038 | 4/5 | −0.0013 |
+| Other six events | 56.9% | 45.0% | 1.138 | 1.130 | −0.0084 ± 0.0014 | 5/5 | −0.0048 |
+
+**Per true next event**, sorted by Δ (members seed-averaged as in the ensemble; LightGBM uncalibrated):
+
+| True next event | Share | LightGBM | GRU (E148) | Transformer (E171) | E169 | Δ E169 − E148 | Folds E169 worse |
+|---|---|---|---|---|---|---|---|
+| SENSOR_RESET | 1.3% | 3.180 | 3.124 | 3.056 | 3.086 | −0.0367 ± 0.0194 | 0/5 |
+| COOLING_ACTIVATED | 4.5% | 2.277 | 2.197 | 2.142 | 2.168 | −0.0308 ± 0.0268 | 1/5 |
+| LOAD_DECREASE | 1.9% | 3.334 | 3.287 | 3.239 | 3.257 | −0.0306 ± 0.0220 | 1/5 |
+| PRESSURE_WARNING | 1.4% | 3.808 | 3.741 | 3.696 | 3.716 | −0.0249 ± 0.0211 | 1/5 |
+| COMPONENT_REPLACED | 4.7% | 2.591 | 2.493 | 2.448 | 2.470 | −0.0233 ± 0.0097 | 0/5 |
+| LOAD_INCREASE | 3.4% | 2.849 | 2.802 | 2.775 | 2.780 | −0.0218 ± 0.0178 | 1/5 |
+| VIBRATION_WARNING | 11.1% | 1.564 | 1.525 | 1.510 | 1.509 | −0.0158 ± 0.0102 | 0/5 |
+| COOLING_FAULT | 9.1% | 1.099 | 1.030 | 1.020 | 1.019 | −0.0123 ± 0.0110 | 1/5 |
+| RECOVERY | 30.9% | 0.471 | 0.452 | 0.463 | 0.446 | −0.0053 ± 0.0030 | 0/5 |
+| TEMP_WARNING | 11.6% | 1.494 | 1.472 | 1.498 | 1.467 | −0.0043 ± 0.0079 | 2/5 |
+| CONTROL_ALERT | 0.8% | 4.381 | 4.254 | 4.279 | 4.261 | +0.0051 ± 0.0229 | 2/5 |
+| MAINTENANCE_CHECK | 14.0% | 1.612 | 1.565 | 1.618 | 1.572 | +0.0071 ± 0.0098 | 3/5 |
+| EMERGENCY_STOP | 4.3% | 2.484 | 2.372 | 2.453 | 2.397 | +0.0250 ± 0.0215 | 5/5 |
+| ROUTINE_CHECK | 0.9% | 4.034 | 3.966 | 4.071 | 3.995 | +0.0276 ± 0.0183 | 5/5 |
+
+- **Largest gains per example** are on mid-rare events where the Transformer beats the GRU:
+  SENSOR_RESET, COOLING_ACTIVATED, LOAD_DECREASE, PRESSURE_WARNING, COMPONENT_REPLACED (−0.023 to
+  −0.037). The Transformer is worse overall (1.4442) but better than the GRU on 8 of the 14 events.
+- **Largest gains in total:** VIBRATION_WARNING −0.0018, RECOVERY −0.0016, COOLING_ACTIVATED −0.0014,
+  COOLING_FAULT and COMPONENT_REPLACED −0.0011 each.
+- **On four events the ensemble beats all three members:** VIBRATION_WARNING, COOLING_FAULT, RECOVERY
+  and TEMP_WARNING.
+- **Does it lose?** On four events on average:
+  - consistently on ROUTINE_CHECK (+0.028) and EMERGENCY_STOP (+0.025), worse in 5/5 folds each;
+  - within the fold noise on MAINTENANCE_CHECK (+0.007, 3/5) and CONTROL_ALERT (+0.005, 2/5).
+- **Why it loses there:** on these four events both LightGBM and the Transformer are worse than the
+  GRU, and the weights are one set per fold (GRU 0.50–0.58), not per event.
+- **The losses are small next to the gains:** they add up to +0.0024, against −0.0097 from the other
+  ten events. 22 of the 70 (event, fold) cells are worse.
+- **Per example:** the ensemble is worse on 51.2% of the examples (by +0.071 on average) and better on
+  the rest (by −0.090).
+- **Last observed event:** the ensemble is better after 13 of the 14 events. After CONTROL_ALERT it is
+  worse: +0.014, 4/5 folds, 237 examples. Loss after RECOVERY 1.02; after a rare event 1.85–2.07, as for
+  the GRU.
+
+**Unchanged from the GRU (notebook 06, sections 1–5).**
+- The rare events are predicted at their base rate: the largest gap between mean predicted probability
+  and frequency over the 14 events is 0.0027. When CONTROL_ALERT, ROUTINE_CHECK or PRESSURE_WARNING
+  occurs, the ensemble never ranks it first.
+- The warning/check events stay at about 1.5.
+- **Worst 1%** (325 examples): 86% are also in E148's worst 1%, and 60% have a rare true event.
+  - They are confident mistakes: entropy 1.28 vs 1.45 on average; mean p(true) 0.004.
+  - The transitions are rare in training too: median p(true | last event) 1.4%; 27% have
+    p(true | last event) below 1%.
+  - In the eight worst cases every member gives the true event at most 0.004.
+- **Calibration:**
+  - Top-class accuracy is within 0.012 of the confidence in every band from 0–0.2 to 0.98–1.0.
+  - Expected calibration error 0.0053, against 0.0066 for E148.
+
+**For the report:** the GRU's error analysis (Figure 2) describes the final model's failure modes too.
+The ensemble adds a broad, consistent gain of 0.007 on top of the GRU, mostly from the Transformer on
+mid-rare and warning events. It gives part of that back on ROUTINE_CHECK and EMERGENCY_STOP.

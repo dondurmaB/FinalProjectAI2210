@@ -316,6 +316,17 @@ higher after long gaps (1.40 in the shortest gap decile vs 1.47 in the longest).
 *Evidence:* notebook 06; `e082_per_class.csv`, `e082_loss_by_position.csv`, `e082_loss_by_latest_gap.csv`;
 `e082_loss_by_class.png`.
 
+**Q: And the final ensemble? Where does it gain over the GRU, and does it ever lose?**
+Its failure modes are the GRU's: rare events at their base rate, the warning/check events at about 1.5,
+and 86% of its worst 1% are the GRU's worst 1% too. It beats the seed-averaged GRU by 0.007 in 5/5
+folds. The biggest gains per example are on mid-rare events where the Transformer is better than the
+GRU (SENSOR_RESET −0.037, COOLING_ACTIVATED −0.031). It loses consistently on ROUTINE_CHECK (+0.028) and
+EMERGENCY_STOP (+0.025), 5/5 folds each, where both other members are worse than the GRU. The weights
+are one set per fold, not per event. Those losses add up to +0.002, against −0.010 of gains. Its
+calibration is slightly better (ECE 0.005 vs 0.007).
+*Evidence:* notebook 06 section 6; `REPORT_NUMBERS.md` §10; `e169_vs_e148_per_class.csv`,
+`e169_vs_e148_per_class.png`.
+
 ---
 
 ## 10. The generator

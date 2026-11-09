@@ -9,7 +9,7 @@ the repository yet). Checked on 2026-11-09 against tag `v1.0-final` and the comm
 | # | What | Why it matters | Status |
 |---|---|---|---|
 | F1 | **The written report (PDF) is not written yet.** Numbers and figures are ready: `REPORT_NUMBERS.md`, `results/tables/report_*`, `results/figures/`. | §6 deliverable 1 | open |
-| F2 | **Error analysis covers the best single model (GRU E082), not the final ensemble (E169).** §4.3 asks for "an error analysis of the final model". Notebook 06 analyses E082 and compares it with LightGBM; the ensemble differs from E082 by weights of 0.09–0.13 (LightGBM) and 0.33–0.41 (Transformer). Either state in the report why E082's analysis stands in for the ensemble, or extend notebook 06 to E169's predictions (no new training needed). | §4.3 | check |
+| F2 | **Error analysis of the final model.** §4.3 asks for "an error analysis of the final model", the ensemble E169. Notebook 06 section 6 now analyses E169's CV predictions (per class, rare and warning/check events, last event, worst 1%, calibration) and compares it fold-paired with the seed-averaged GRU E148 per class (DECISIONS #55; `REPORT_NUMBERS.md` §10). | §4.3 | done |
 | F3 | **The repository is private.** The teaching team needs access, and the URL must be submitted. | §6 | open |
 | F4 | **Team size.** The spec asks for 2–3 students; DECISIONS #1 records a solo project to be confirmed with the instructor. | §7.1, §9 | check |
 | F5 | **AI-use disclosure** is left to the owner (DECISIONS #14). | §8.1 | check |
@@ -27,7 +27,7 @@ the repository yet). Checked on 2026-11-09 against tag `v1.0-final` and the comm
 | **4.3** Tune main hyperparameters with a consistent validation procedure | 24-trial random searches ranked by the inner split: LightGBM E032–E055, GRU E058–E081, Transformer E089–E112 and E122–E145 (#20, #27, #38, #46) | done |
 | **4.3** Keep a record of important experiments | `experiments/experiment_log.csv` (171 rows), `experiments/runs/<id>.json` with config, per-fold scores, commit and Slurm job | done |
 | **4.3** Controlled experiments isolating important choices | feature-group ablations E013–E031; GRU ablations E083–E088; Transformer ablations E114–E119 (`report_4_seq_ablations.csv`); seed averaging E147–E150, E170–E171; ensemble checks E151–E169 | done |
-| **4.3** Error analysis of the final model | `notebooks/06_error_analysis.ipynb` on GRU E082 (per class, confusions, position, gap, worst examples, vs LightGBM) | check (F2) |
+| **4.3** Error analysis of the final model | `notebooks/06_error_analysis.ipynb`: GRU E082 (per class, confusions, position, gap, worst examples, vs LightGBM) and, in section 6, the final ensemble E169 (per class, last event, worst examples, calibration, vs the seed-averaged GRU E148) | done |
 | **4.4** Autoregressive generation from held-out prefixes, multiple continuations, not greedy | E120 generator; ancestral sampling at T = 1; 1,300 fold-0 prefixes × 10 rollouts × 30 events (`src/generate.py`, #35, #41) | done |
 | **4.4** Reduced event/time model allowed when measurements are unavailable | events + log gaps only (E088's inputs); event head vs E088 in `report_6_generator_event_heads.csv` | done |
 | **4.4** At least three diagnostics, including one sensitive to ordering: marginal, sequential, diversity/memorisation, timing | `src/generation_eval.py`: marginal JS; bigram/trigram JS, transition L1; distinct-n, duplicate rate; verbatim n-grams, longest match; log-gap and burst-length W1; against real-vs-real and a transition sampler (`report_6_generator_diagnostics.csv`) | done |
