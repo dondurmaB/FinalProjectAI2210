@@ -8,8 +8,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 STAGES=(checksums tests eda validation lightgbm lgbm_search lgbm_tuning lgbm_predictions
         gru_search gru_final gru_ablations generator transformer_search transformer_final transformer_ablations
-        transformer_search2 transformer_final2 generation_eval generation_stress error_analysis
-        seed_average ensemble ensemble_check ensemble_inclusion test_predictions test_score baselines report_tables
+        transformer_search2 transformer_final2 generation_eval generation_stress
+        seed_average ensemble ensemble_check ensemble_inclusion error_analysis test_predictions test_score baselines report_tables
         presentation_figures)
 FINAL=(checksums tests lgbm_predictions gru_final transformer_final2 test_predictions test_score baselines)
 # On the cluster both are a chain of jobs (python3 jobs/run_all_chain.py --mode full|final), CPU stages on ws-ia and
@@ -62,7 +62,7 @@ stage_transformer_final2() { python -m src.train_seq --config configs/transforme
 stage_generator() { python -m src.train_seq --config configs/generator.yaml --run E120 --run E121; }  # fold 0, saved
 stage_generation_eval() { python -m src.generate --fold 0 --run E120 --run E121 --sweep E120; }
 stage_generation_stress() { python -m src.generate --fold 0 --stress E120; }  # 100-event rollouts (GENERATION_NOTES.md)
-stage_error_analysis() { run_notebook 06_error_analysis; }  # needs E082's and E056's predictions
+stage_error_analysis() { run_notebook 06_error_analysis; }  # E056, E082, E146 predictions; E148 and E169 records
 stage_seed_average() {  # logs E147-E150, and E170-E171 for the second-round Transformer
     python -m src.seed_average E082 E113 --first-id E147
     python -m src.seed_average E146 --first-id E170 --tag round2

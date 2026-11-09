@@ -38,8 +38,8 @@ FULL = {
     "transformer_ablations": (["transformer_ablations"], GPU + ["--time=04:00:00"], ["transformer"], 2.7),
     "transformer_search2": (["transformer_search2"], GPU + ["--time=05:00:00"], ["transformer_ablations"], 1.1),
     "transformer_final2": (["transformer_final2"], GPU + ["--time=05:00:00"], ["transformer_search2"], 0.9),
-    "finish": (["generation_eval", "generation_stress", "error_analysis", "seed_average", "ensemble", "ensemble_check",
-                "ensemble_inclusion", "test_predictions", "test_score", "baselines", "report_tables"],
+    "finish": (["generation_eval", "generation_stress", "seed_average", "ensemble", "ensemble_check", "ensemble_inclusion",
+                "error_analysis", "test_predictions", "test_score", "baselines", "report_tables", "presentation_figures"],
                CPU + ["--cpus-per-task=4", "--mem=32G", "--time=04:00:00"], ["lgbm_final", "transformer_final2"], 1.0),
 }
 # The final models of configs/final.yaml from their tracked run records (E056's hyperparameters, the
