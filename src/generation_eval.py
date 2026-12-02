@@ -1,5 +1,11 @@
 """Evaluation of generated continuations (PLAN.md §6, DECISIONS #35).
 
+How do we know whether generated sequences are realistic? We compare them with what really happened
+next in held-out systems, on several different aspects. Getting the overall event counts right is not
+enough: a generator that produces realistic counts in an unrealistic order is a bad generator, so
+some diagnostics look at the order of events (bigrams and trigrams), some at variety (is it just
+repeating itself or copying the training data?) and some at timing.
+
 A continuation is the H = 30 events after a prefix, with the log gap before each of them. Generated
 continuations are compared with the real continuations of held-out systems, per horizon block
 (steps 1-10, 11-20, 21-30, and all 30), on five diagnostics:
@@ -51,12 +57,14 @@ GAP_BOUNDS = (0.05, 7.5)  # every recorded gap lies in this range (DECISIONS #41
 
 @dataclass
 class Continuations:
+    """A set of n continuations (real or generated), each H events long."""
     prev: np.ndarray      # [n] last prefix event (code 0..13)
     events: np.ndarray    # [n, H] event codes
     log_gaps: np.ndarray  # [n, H] log gap before each event
     prefix: np.ndarray    # [n] which prefix (system) the continuation follows
 
     def take(self, rows) -> "Continuations":
+        """Only the continuations in `rows`."""
         return Continuations(self.prev[rows], self.events[rows], self.log_gaps[rows], self.prefix[rows])
 
     def clipped(self) -> "Continuations":
@@ -99,7 +107,11 @@ def halves(n: int, seed: int = SEED + 1):
 def ngram_codes(events: np.ndarray, n: int, lo: int, hi: int, prev: np.ndarray | None = None) -> np.ndarray:
     """Exact codes (base 14) of the n-grams that end at steps lo..hi-1 (0-based) of each continuation, as
     [n_cont, n_grams]. With `prev`, the continuation is preceded by the last prefix event, so the first
-    bigram starts there; without it, n-grams lie entirely inside the continuation."""
+    bigram starts there; without it, n-grams lie entirely inside the continuation.
+
+    Base 14 turns an n-gram into one unique number, like digits: the trigram (a, b, c) of event codes
+    gets the code a * 14**2 + b * 14 + c. Counting n-grams is then just counting numbers (np.bincount).
+    """
     ext = events if prev is None else np.concatenate([np.asarray(prev)[:, None], events], axis=1)
     off = 0 if prev is None else 1
     first = max(lo, n - 1 - off)  # the n-gram ending at step s starts at column s + off - n + 1 >= 0
@@ -110,7 +122,12 @@ def ngram_codes(events: np.ndarray, n: int, lo: int, hi: int, prev: np.ndarray |
 
 
 def ngram_hashes(events: np.ndarray, n: int) -> np.ndarray:
-    """[n_seq, T - n + 1] polynomial hashes of every n-gram starting at each column (padding included)."""
+    """[n_seq, T - n + 1] polynomial hashes of every n-gram starting at each column (padding included).
+
+    The same idea as ngram_codes, but with a large odd base and arithmetic that wraps around at 2**64,
+    so that long n-grams (n = 10) still fit in one 64-bit number. Two different n-grams can in principle
+    get the same hash, but with 2**64 possible values that is negligible here.
+    """
     T = events.shape[1]
     h = np.zeros((len(events), T - n + 1), dtype=np.uint64)
     for j in range(n):
@@ -127,6 +144,7 @@ class NgramIndex:
         self._h, self._n, self.sets = np.zeros(events.shape, dtype=np.uint64), 0, {}
 
     def hashes(self, n: int) -> np.ndarray:
+        """Sorted unique hashes of all n-grams that lie inside a training system."""
         T = self.events.shape[1]
         while self._n < n:
             k = self._n = self._n + 1
@@ -136,6 +154,7 @@ class NgramIndex:
         return self.sets[n]
 
     def contains(self, hashes: np.ndarray, n: int) -> np.ndarray:
+        """True where an n-gram hash occurs in the training systems (binary search in the sorted table)."""
         table = self.hashes(n)
         pos = np.minimum(np.searchsorted(table, hashes), len(table) - 1)
         return table[pos] == hashes
@@ -144,7 +163,12 @@ class NgramIndex:
 # --- Diagnostics ---
 
 def js_divergence(a: np.ndarray, b: np.ndarray) -> float:
-    """Jensen-Shannon divergence in bits between two count (or probability) vectors."""
+    """Jensen-Shannon divergence in bits between two count (or probability) vectors.
+
+    JS(P, Q) = KL(P || M) / 2 + KL(Q || M) / 2, with M = (P + Q) / 2 the average distribution.
+    Unlike the plain KL divergence it is symmetric and always finite: 0 bits = identical distributions,
+    1 bit = no overlap at all.
+    """
     p, q = a / a.sum(), b / b.sum()
     m = (p + q) / 2
 
@@ -155,6 +179,7 @@ def js_divergence(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def ngram_counts(c: Continuations, n: int, lo: int, hi: int) -> np.ndarray:
+    """How often each of the 14**n possible n-grams occurs in the block (index = the n-gram's code)."""
     return np.bincount(ngram_codes(c.events, n, lo, hi, prev=c.prev).ravel(), minlength=N_EVENTS ** n)
 
 
@@ -169,7 +194,11 @@ def transition_l1(bigram_a: np.ndarray, bigram_b: np.ndarray) -> float:
 
 
 def distinct_n(c: Continuations, n: int, lo: int, hi: int) -> float:
-    """Distinct n-grams / all n-grams, over all continuations (depends on their number: compare equal sizes)."""
+    """Distinct n-grams / all n-grams, over all continuations (depends on their number: compare equal sizes).
+
+    Example: the bigrams of A B A B A are AB, BA, AB, BA: 2 distinct out of 4, so distinct-2 = 0.5.
+    A generator that keeps repeating itself has a low value.
+    """
     codes = ngram_codes(c.events, n, lo, hi).ravel()
     return len(np.unique(codes)) / len(codes)
 
@@ -202,7 +231,12 @@ def longest_match(c: Continuations, index: NgramIndex) -> np.ndarray:
 
 
 def burst_lengths(log_gaps: np.ndarray, threshold: float) -> np.ndarray:
-    """Lengths of the maximal runs of consecutive gaps below `threshold` (log scale), within each row."""
+    """Lengths of the maximal runs of consecutive gaps below `threshold` (log scale), within each row.
+
+    Mark short gaps with 1, pad each row with a 0 on both sides and take differences between
+    neighbours: +1 marks where a run starts and -1 where it has just ended, so a run's length is
+    end - start. Example: short = [0, 1, 1, 0, 1] -> runs of length 2 and 1.
+    """
     short = np.asarray(log_gaps) < threshold
     padded = np.pad(short.astype(np.int8), ((0, 0), (1, 1)))
     edges = np.diff(padded, axis=1)
@@ -211,6 +245,7 @@ def burst_lengths(log_gaps: np.ndarray, threshold: float) -> np.ndarray:
 
 
 def full_block(blocks: dict) -> str:
+    """The name of the widest block (e.g. "1-30"): the whole continuation."""
     return max(blocks, key=lambda b: blocks[b][1] - blocks[b][0])
 
 
@@ -276,6 +311,7 @@ def stress_extras(c: Continuations, burst_threshold: float) -> dict:
 
 
 def event_shares(c: Continuations, lo: int, hi: int) -> np.ndarray:
+    """The share of each event type among the events of the block."""
     return np.bincount(c.events[:, lo:hi].ravel(), minlength=N_EVENTS) / c.events[:, lo:hi].size
 
 
@@ -297,6 +333,11 @@ class TransitionSampler:
         return self
 
     def sample(self, prev: np.ndarray, horizon: int, rng: np.random.Generator):
+        """`horizon` events after each previous event in `prev`, with their log gaps.
+
+        Each event is drawn by inverse-CDF sampling: draw u uniformly in [0, 1) and take the first
+        event whose cumulative transition probability exceeds u.
+        """
         events = np.empty((len(prev), horizon), dtype=np.int64)
         log_gaps = np.empty((len(prev), horizon), dtype=np.float32)
         cur = np.asarray(prev)
@@ -359,6 +400,9 @@ class FoldSetup:
 
 def fold_setup(data, train_idx: np.ndarray, val_idx: np.ndarray, seed: int = SEED, horizon: int = HORIZON,
                blocks: dict = BLOCKS) -> FoldSetup:
+    """Everything needed to score samplers on one fold (see FoldSetup): one test-like prefix per held-out
+    system, the real continuations after it, halves A and B, the training n-gram index, the burst
+    threshold (20th percentile of the training gaps) and the five most common event types."""
     events = event_codes(data)
     tr_ev, tr_gap, tr_len = events[train_idx], data.log_gap[train_idx], data.lengths[train_idx]
     valid = np.arange(events.shape[1])[None, :] < tr_len[:, None]
@@ -390,6 +434,7 @@ def reference_table(data, train_idx: np.ndarray, val_idx: np.ndarray, n_rollouts
 
 
 def fold_indices(data, fold: int):
+    """Array positions of the fold's training systems and of its held-out systems."""
     folds = fold_of(load_splits()).reindex(data.ids).to_numpy()
     return np.flatnonzero(folds != fold), np.flatnonzero(folds == fold)
 
