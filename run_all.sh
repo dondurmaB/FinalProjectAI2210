@@ -67,6 +67,8 @@ stage_seed_average() {  # logs E147-E150, and E170-E171 for the second-round Tra
     python -m src.seed_average E082 E113 --first-id E147
     python -m src.seed_average E146 --first-id E170 --tag round2
 }
+# Note: the `ensemble` stage below still uses the round-1 Transformer E113 on purpose (E151-E166 were run
+# before E146 existed). The final ensemble is E169, made by the `ensemble_inclusion` stage (DECISIONS #47-#51).
 stage_ensemble() {  # per-seed members, then seed-averaged members (DECISIONS #44)
     python -m src.ensemble --member LightGBM=E056 --member GRU=E082:T --member Transformer=E113:T --first-id E151
     python -m src.ensemble --member LightGBM=E056 --member GRU=E082:T:logavg --member Transformer=E113:T:logavg \
