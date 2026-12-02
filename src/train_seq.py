@@ -306,98 +306,169 @@ def mean_nll(log_proba, y) -> float:
 
 # --- one fold -----------------------------------------------------------------------------------
 
-def train_fold(cfg, data, fold, seed, train_idx, val_idx, device, log=print, max_epochs=None) -> dict:
-    """Train on the training systems of one fold; return predictions for its validation systems."""
-    start_time = time.time()
+def _inner_split_indices(data, train_idx, fold):
+    """The fold's inner-train and inner-validation systems: the same grouped split as LightGBM's."""
     rows = pd.DataFrame({"sequence_id": data.ids[train_idx]})
-    is_tr, is_va = inner_split(rows, INNER_FRAC, SEED + 1000 * (fold + 1))  # the LightGBM inner split
-    inner_tr, inner_va = train_idx[is_tr], train_idx[is_va]
-    inputs, tr, mp = cfg["inputs"], cfg["train"], cfg["model_params"]
-    window, T = int(cfg["window"]), data.max_len
+    is_train, is_val = inner_split(rows, INNER_FRAC, SEED + 1000 * (fold + 1))
+    return train_idx[is_train], train_idx[is_val]
 
-    norm = StepNormaliser(sensors=inputs["sensors"], time=inputs["time"], lgbm_features=inputs["lgbm_features"])
-    norm.fit(data, inner_tr)
-    # The inputs stay in CPU memory and only batches go to the GPU, which may be shared with other processes.
+
+def _fold_tensors(inputs_cfg: dict, data, inner_train):
+    """The normaliser (fitted on inner-train) and the inputs and targets of every system as tensors.
+
+    Returns (norm, cat, num, target, next_gap). They stay in CPU memory: only batches are moved to
+    the GPU, which may be shared with other processes.
+    """
+    norm = StepNormaliser(sensors=inputs_cfg["sensors"], time=inputs_cfg["time"],
+                          lgbm_features=inputs_cfg["lgbm_features"])
+    norm.fit(data, inner_train)
     num = torch.as_tensor(norm.transform(data))
     cat = torch.as_tensor(data.cat)
     target = torch.as_tensor(data.target)
     next_gap = np.full_like(data.log_gap, np.nan)
-    next_gap[:, :-1] = data.log_gap[:, 1:]  # the gap before the next event: a target, never an input
+    next_gap[:, :-1] = data.log_gap[:, 1:]  # the gap before the next event: a target of the generator, never an input
     next_gap = torch.as_tensor(next_gap)
+    return norm, cat, num, target, next_gap
 
-    set_seed(SEED + 1000 * (fold + 1) + 100 * (seed + 1), deterministic=tr.get("deterministic", True))
-    model = MODELS[cfg["model"]](n_num=num.shape[2], use_categoricals=inputs["categoricals"], **mp).to(device)
+
+class TrainingBatches:
+    """Cuts the inner-train data into shuffled batches, in a new order every epoch.
+
+    With the full history (window >= max_len) a training unit is a whole sequence. With a shorter
+    window it is one history window (see training_windows), and a batch holds proportionally more
+    windows, so that every batch contains about the same number of steps.
+    """
+
+    def __init__(self, cat, num, target, next_gap, lengths, inner_train, window: int, max_len: int, batch_size: int):
+        self.cat, self.num, self.target, self.next_gap = cat, num, target, next_gap
+        self.window, self.max_len = window, max_len
+        if window >= max_len:
+            self.units, self.batch_size = inner_train, batch_size
+        else:
+            win_seq, win_start, win_from = training_windows(lengths, inner_train, window)
+            self.units = np.arange(len(win_seq))
+            self.batch_size = batch_size * max(1, round(max_len / window))  # same number of steps per batch
+            self.win_seq, self.win_start, self.win_from = (torch.as_tensor(a) for a in (win_seq, win_start, win_from))
+
+    def epoch(self, generator):
+        """Yield the batches of one epoch as (cat, num, target, next_gap), in a random order."""
+        order = self.units[torch.randperm(len(self.units), generator=generator).numpy()]
+        for b in range(0, len(order), self.batch_size):
+            yield self._batch(order[b:b + self.batch_size])
+
+    def _batch(self, units):
+        if self.window >= self.max_len:
+            seqs = torch.as_tensor(units)
+            return self.cat[seqs], self.num[seqs], self.target[seqs], self.next_gap[seqs]
+        units = torch.as_tensor(units)
+        seqs = self.win_seq[units][:, None]
+        steps = self.win_start[units][:, None] + torch.arange(self.window)
+        clamped = torch.clamp(steps, max=self.max_len - 1)  # steps past the end are padding: their target is -1
+        target = self.target[seqs, clamped]
+        # Only positions from loss_from on count in this window (the earlier ones are counted elsewhere).
+        target = torch.where(steps >= self.win_from[units][:, None], target, torch.full_like(target, -1))
+        return self.cat[seqs, clamped], self.num[seqs, clamped], target, self.next_gap[seqs, clamped]
+
+
+def _train_one_epoch(model, optimizer, batches: TrainingBatches, generator, device, train_cfg: dict, step: int):
+    """One pass over the inner-train data. Returns (mean training loss per step, updated batch counter)."""
+    model.train()  # dropout on
+    warmup = int(train_cfg.get("warmup_steps", 0))
+    total, count = 0.0, 0
+    for cat, num, target, next_gap in batches.epoch(generator):
+        target = target.to(device)
+        if step < warmup:  # linear learning-rate warmup over the first `warmup` batches
+            for group in optimizer.param_groups:
+                group["lr"] = train_cfg["lr"] * (step + 1) / warmup
+        step += 1
+        output = model(cat.to(device), num.to(device))  # forward pass
+        loss = model.loss(output, {"event": target, "log_gap": next_gap.to(device)})
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()  # gradients of the loss with respect to every weight
+        torch.nn.utils.clip_grad_norm_(model.parameters(), train_cfg["grad_clip"])  # avoid exploding gradients
+        optimizer.step()  # update the weights
+        n = int((target >= 0).sum())  # steps in this batch that have a next event
+        total, count = total + loss.item() * n, count + n
+    return total / count, step
+
+
+def _inner_val_losses(model, cat, num, target, next_gap, val_seq, val_pos, val_y, window, max_len, has_gap):
+    """Inner-validation loss at test-like positions: (event log loss, gap NLL or 0 without a gap head)."""
+    event_loss = mean_nll(predict_log_proba(model, cat, num, val_seq, val_pos, window, max_len), val_y)
+    if not has_gap:
+        return event_loss, 0.0
+    gap_loss = -predict_gap_log_prob(model, cat, num, target, next_gap, val_seq, val_pos, max_len).mean()
+    return event_loss, gap_loss
+
+
+def train_fold(cfg, data, fold, seed, train_idx, val_idx, device, log=print, max_epochs=None) -> dict:
+    """Train one model on the training systems of one fold, and predict its validation systems.
+
+    Returns the trained model (with its weights from the best epoch), its inputs, the fitted
+    temperature, the training history and summary numbers.
+    """
+    start_time = time.time()
+    inputs, train_cfg, model_params = cfg["inputs"], cfg["train"], cfg["model_params"]
+    window, max_len = int(cfg["window"]), data.max_len
+
+    # 1. Inner split, and inputs normalised with inner-train statistics.
+    inner_train, inner_val = _inner_split_indices(data, train_idx, fold)
+    norm, cat, num, target, next_gap = _fold_tensors(inputs, data, inner_train)
+
+    # 2. Model, optimizer and learning-rate schedule. The seed depends on the fold and the seed number,
+    #    so every (fold, seed) pair starts from different, but repeatable, initial weights.
+    set_seed(SEED + 1000 * (fold + 1) + 100 * (seed + 1), deterministic=train_cfg.get("deterministic", True))
+    model = MODELS[cfg["model"]](n_num=num.shape[2], use_categoricals=inputs["categoricals"], **model_params).to(device)
     has_gap = hasattr(model, "gap_nll")  # the generator: early stopping on event NLL + gap NLL
-    if has_gap and window < T:
+    if has_gap and window < max_len:
         raise ValueError("the generator is trained on the full history only")
-    opt = torch.optim.AdamW(model.parameters(), lr=tr["lr"], weight_decay=tr["weight_decay"])
-    sched = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, factor=0.5, patience=tr["lr_patience"])
-    gen = torch.Generator().manual_seed(SEED + seed)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=train_cfg["lr"], weight_decay=train_cfg["weight_decay"])
+    # Halve the learning rate when the inner-validation loss stops improving for lr_patience epochs.
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, factor=0.5, patience=train_cfg["lr_patience"])
+    shuffle_generator = torch.Generator().manual_seed(SEED + seed)  # the batch order of every epoch
 
-    if window >= T:
-        units, batch = inner_tr, tr["batch_size"]
-    else:
-        win_seq, win_start, win_from = training_windows(data.lengths, inner_tr, window)
-        units, batch = np.arange(len(win_seq)), tr["batch_size"] * max(1, round(T / window))  # same steps per batch
-        win_seq, win_start, win_from = (torch.as_tensor(a) for a in (win_seq, win_start, win_from))
-    va_seq, va_pos = positions(data.lengths, inner_va, MIN_PREFIX, MAX_PREFIX)
-    va_y = data.target[va_seq, va_pos]
+    batches = TrainingBatches(cat, num, target, next_gap, data.lengths, inner_train, window, max_len,
+                              train_cfg["batch_size"])
+    val_seq, val_pos = positions(data.lengths, inner_val, MIN_PREFIX, MAX_PREFIX)  # test-like positions
+    val_y = data.target[val_seq, val_pos]
 
+    # 3. Epochs with early stopping: remember the best epoch's weights, stop after `patience` epochs
+    #    without improvement.
     best = {"loss": np.inf, "epoch": 0, "state": None}
-    history, step, warmup = [], 0, int(tr.get("warmup_steps", 0))
-    for epoch in range(1, (max_epochs or tr["max_epochs"]) + 1):
-        model.train()
-        t0, total, count = time.time(), 0.0, 0
-        order = units[torch.randperm(len(units), generator=gen).numpy()]
-        for b in range(0, len(order), batch):
-            if window >= T:
-                s = torch.as_tensor(order[b:b + batch])
-                c, x, y, g = cat[s], num[s], target[s], next_gap[s]
-            else:
-                u = torch.as_tensor(order[b:b + batch])
-                s, t = win_seq[u][:, None], win_start[u][:, None] + torch.arange(window)
-                tc = torch.clamp(t, max=T - 1)  # clamped steps are padding or the last row: target -1
-                c, x, y, g = cat[s, tc], num[s, tc], target[s, tc], next_gap[s, tc]
-                y = torch.where(t >= win_from[u][:, None], y, torch.full_like(y, -1))
-            y = y.to(device)
-            if step < warmup:  # linear warmup of the learning rate over the first `warmup` batches
-                for group in opt.param_groups:
-                    group["lr"] = tr["lr"] * (step + 1) / warmup
-            step += 1
-            loss = model.loss(model(c.to(device), x.to(device)), {"event": y, "log_gap": g.to(device)})
-            opt.zero_grad(set_to_none=True)
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), tr["grad_clip"])
-            opt.step()
-            n = int((y >= 0).sum())
-            total, count = total + loss.item() * n, count + n
-        event_loss = mean_nll(predict_log_proba(model, cat, num, va_seq, va_pos, window, T), va_y)
-        gap_loss = (-predict_gap_log_prob(model, cat, num, target, next_gap, va_seq, va_pos, T).mean()) if has_gap else 0.0
+    history, step = [], 0
+    for epoch in range(1, (max_epochs or train_cfg["max_epochs"]) + 1):
+        epoch_start = time.time()
+        train_loss, step = _train_one_epoch(model, optimizer, batches, shuffle_generator, device, train_cfg, step)
+        event_loss, gap_loss = _inner_val_losses(model, cat, num, target, next_gap, val_seq, val_pos, val_y,
+                                                 window, max_len, has_gap)
         val_loss = event_loss + gap_loss
-        sched.step(val_loss)
-        history.append({"epoch": epoch, "train_loss": total / count, "inner_val_loss": val_loss,
-                        "lr": opt.param_groups[0]["lr"], "seconds": round(time.time() - t0, 1)}
-                       | ({"inner_val_event_nll": event_loss, "inner_val_gap_nll": gap_loss} if has_gap else {}))
-        log(f"  fold {fold} seed {seed} epoch {epoch:3d}  train {total / count:.4f}  inner-val {val_loss:.4f}  "
+        scheduler.step(val_loss)
+        record = {"epoch": epoch, "train_loss": train_loss, "inner_val_loss": val_loss,
+                  "lr": optimizer.param_groups[0]["lr"], "seconds": round(time.time() - epoch_start, 1)}
+        if has_gap:
+            record.update(inner_val_event_nll=event_loss, inner_val_gap_nll=gap_loss)
+        history.append(record)
+        log(f"  fold {fold} seed {seed} epoch {epoch:3d}  train {train_loss:.4f}  inner-val {val_loss:.4f}  "
             + (f"(event {event_loss:.4f}, gap {gap_loss:.4f})  " if has_gap else "")
-            + f"lr {opt.param_groups[0]['lr']:.1e}  {time.time() - t0:.0f}s")
+            + f"lr {optimizer.param_groups[0]['lr']:.1e}  {time.time() - epoch_start:.0f}s")
         if val_loss < best["loss"]:
             best = {"loss": val_loss, "event": event_loss, "gap": gap_loss, "epoch": epoch,
-                    "state": {k: v.detach().clone() for k, v in model.state_dict().items()}}
-        elif epoch - best["epoch"] >= tr["patience"]:
+                    "state": {name: weights.detach().clone() for name, weights in model.state_dict().items()}}
+        elif epoch - best["epoch"] >= train_cfg["patience"]:
             break
     model.load_state_dict(best["state"])
 
-    inner_lp = predict_log_proba(model, cat, num, va_seq, va_pos, window, T)
-    temperature = fit_temperature(np.exp(inner_lp), va_y)
-    inner_pred = proba_frame(data.ids[va_seq], va_pos + 1, inner_lp)
+    # 4. Temperature from inner validation, then predictions for every position of the validation systems.
+    inner_lp = predict_log_proba(model, cat, num, val_seq, val_pos, window, max_len)
+    temperature = fit_temperature(np.exp(inner_lp), val_y)
+    inner_pred = proba_frame(data.ids[val_seq], val_pos + 1, inner_lp)
     all_seq, all_pos = positions(data.lengths, val_idx)
-    all_lp = predict_log_proba(model, cat, num, all_seq, all_pos, window, T)
+    all_lp = predict_log_proba(model, cat, num, all_seq, all_pos, window, max_len)
     return {"model": model, "cat": cat, "num": num, "best_epoch": best["epoch"], "epochs": len(history),
             "inner_val_logloss": best["event"], "temperature": temperature, "history": history, "inner_pred": inner_pred,
             "norm": norm, **({"inner_val_gap_nll": best["gap"]} if has_gap else {}),
             "all_positions_logloss": mean_nll(all_lp, data.target[all_seq, all_pos]),
-            "n_inner_train": len(inner_tr), "n_inner_val": len(inner_va), "n_num_inputs": int(num.shape[2]),
+            "n_inner_train": len(inner_train), "n_inner_val": len(inner_val), "n_num_inputs": int(num.shape[2]),
             "n_params": sum(p.numel() for p in model.parameters()), "seconds": round(time.time() - start_time, 1)}
 
 
