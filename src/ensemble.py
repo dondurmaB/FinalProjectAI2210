@@ -38,16 +38,17 @@ from src.data import OUTPUT_ROOT, add_next_event_target, load_train
 from src.evaluation import paired_delta, score_cutoff_predictions
 from src.experiment_log import load_run, log_experiment
 from src.features import EVENTS
-from src.validation import cutoff_examples, load_splits
+from src.validation import MAX_PREFIX, MIN_PREFIX, N_FOLDS, SEED, cutoff_examples, load_splits
 
 PRED_DIR = OUTPUT_ROOT / "results" / "predictions"
 TABLES = OUTPUT_ROOT / "results" / "tables"
 KEYS = ["sequence_id", "prefix_len"]
 METHODS = ("probability", "log-probability")
 EPS = 1e-15
-VALIDATION = ("5-fold GroupKFold (seed 2210), folds [0, 1, 2, 3, 4]; the members' frozen-cutoff predictions "
-              "(data/splits/folds_cutoffs.csv); weights and temperatures fitted on each fold's inner-validation "
-              "predictions only (inner 10% of training-fold systems, prefix 90-220)")
+# Built from the constants in src/validation.py, so the experiment log cannot drift from the real protocol.
+VALIDATION = (f"{N_FOLDS}-fold GroupKFold (seed {SEED}), folds {list(range(N_FOLDS))}; the members' frozen-cutoff "
+              f"predictions (data/splits/folds_cutoffs.csv); weights and temperatures fitted on each fold's "
+              f"inner-validation predictions only (inner 10% of training-fold systems, prefix {MIN_PREFIX}-{MAX_PREFIX})")
 
 
 def next_id(exp_id: str, i: int) -> str:
