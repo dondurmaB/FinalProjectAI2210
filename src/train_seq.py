@@ -481,9 +481,9 @@ def proba_frame(sequence_id, prefix_len, log_proba) -> pd.DataFrame:
 
 
 def predict_cutoffs(fold_result, data, examples_k, window) -> pd.DataFrame:
-    """Probabilities at the fold's frozen cutoffs (the model sees events 0..prefix_len-1)."""
+    """Probabilities at the fold's frozen cutoffs (the model sees events 0 .. prefix_len-1)."""
     seq_idx = data.index_of(examples_k["sequence_id"].to_numpy())
-    pos = examples_k["prefix_len"].to_numpy() - 1
+    pos = examples_k["prefix_len"].to_numpy() - 1  # the last observed step
     expected = examples_k["target"].map({e: i for i, e in enumerate(EVENTS)}).to_numpy()
     assert (data.target[seq_idx, pos] == expected).all(), "sequence arrays and cutoff examples disagree"
     lp = predict_log_proba(fold_result["model"], fold_result["cat"], fold_result["num"], seq_idx, pos, window, data.max_len)
@@ -493,77 +493,121 @@ def predict_cutoffs(fold_result, data, examples_k, window) -> pd.DataFrame:
 # --- one experiment -----------------------------------------------------------------------------
 
 def describe_inputs(cfg) -> str:
-    i = cfg["inputs"]
-    parts = ["event embedding"] + (["other categorical embeddings"] if i["categoricals"] else []) + \
-            (["16 sensors + missing masks"] if i["sensors"] else []) + (["log gap"] if i["time"] else []) + \
-            (["LightGBM history features"] if i["lgbm_features"] else [])
+    """A short text of the model's inputs, for the experiment log."""
+    inputs = cfg["inputs"]
+    parts = ["event embedding"]
+    if inputs["categoricals"]:
+        parts.append("other categorical embeddings")
+    if inputs["sensors"]:
+        parts.append("16 sensors + missing masks")
+    if inputs["time"]:
+        parts.append("log gap")
+    if inputs["lgbm_features"]:
+        parts.append("LightGBM history features")
     return " + ".join(parts) + f"; history window {cfg['window']}"
 
 
 def validation_text(folds) -> str:
+    """A short text of the validation protocol, for the experiment log."""
     which = "fold 0 only (development)" if list(folds) == [0] else f"folds {list(folds)}"
     return (f"5-fold GroupKFold (seed {SEED}), {which}; {N_CUTOFFS} frozen cutoffs/system, prefix {MIN_PREFIX}-{MAX_PREFIX} "
             f"(data/splits/folds_cutoffs.csv); early stopping and temperature on the LightGBM inner 10% of "
             f"training-fold systems at prefix {MIN_PREFIX}-{MAX_PREFIX}; train on all positions")
 
 
+def _score_seed(raw: list, scaled: list, examples, folds) -> dict:
+    """Per-fold cutoff scores of one seed, without and with temperature scaling."""
+    scored_examples = examples[examples["fold"].isin(folds)]
+    raw_score = score_cutoff_predictions(pd.concat(raw, ignore_index=True), scored_examples, EVENTS)
+    scaled_score = score_cutoff_predictions(pd.concat(scaled, ignore_index=True), scored_examples, EVENTS)
+    return {"cutoff_per_fold": raw_score["per_fold"], "calibrated_per_fold": scaled_score["per_fold"]}
+
+
+def _average_over_seeds(per_seed: dict, fold_records: list, folds, seeds):
+    """Headline numbers: per fold, the mean over seeds.
+
+    Returns (cutoff score per fold, temperature-scaled score per fold, each seed's mean over folds,
+    all-positions score per fold).
+    """
+    per_fold = {k: float(np.mean([per_seed[s]["cutoff_per_fold"][k] for s in seeds])) for k in folds}
+    cal_fold = {k: float(np.mean([per_seed[s]["calibrated_per_fold"][k] for s in seeds])) for k in folds}
+    seed_means = {s: float(np.mean(list(per_seed[s]["cutoff_per_fold"].values()))) for s in seeds}
+    all_pos = {k: float(np.mean([r["all_positions_logloss"] for r in fold_records if r["fold"] == k])) for k in folds}
+    return per_fold, cal_fold, seed_means, all_pos
+
+
+def _calibration_errors(pooled: pd.DataFrame, examples) -> tuple:
+    """Expected calibration error of all cutoff predictions, before and after each fold model's temperature."""
+    y = pooled[["sequence_id", "prefix_len"]].merge(examples, how="left")["target"]
+    y = y.map({e: i for i, e in enumerate(EVENTS)}).to_numpy()
+    proba, proba_cal = pooled[EVENTS].to_numpy(), pooled[EVENTS].to_numpy().copy()
+    for rows in pooled.groupby(["seed", "fold"]).indices.values():  # each (seed, fold) model has its own temperature
+        proba_cal[rows] = apply_temperature(proba[rows], pooled["temperature"].iloc[rows[0]])
+    _, ece_raw = reliability_table(proba, y)
+    _, ece_cal = reliability_table(proba_cal, y)
+    return ece_raw, ece_cal
+
+
+def _save_predictions(exp_id: str, pooled: pd.DataFrame, inner_preds: list) -> None:
+    """Cutoff predictions (<id>.parquet) and inner-validation predictions (<id>_inner.parquet, uncalibrated,
+    with each fold's temperature, e.g. to fit ensemble weights)."""
+    PRED_DIR.mkdir(parents=True, exist_ok=True)
+    pooled.to_parquet(PRED_DIR / f"{exp_id}.parquet", index=False)
+    inner = pd.concat(inner_preds, ignore_index=True)
+    inner.astype({e: np.float32 for e in EVENTS}).to_parquet(PRED_DIR / f"{exp_id}_inner.parquet", index=False)
+
+
 def run_experiment(exp_id, cfg, data, splits, examples, device, notes="", log=print, verify=False, save_models=False,
                    oom_retries=()) -> dict:
-    """Train and score one configuration on its folds and seeds; save its predictions and log it. With
-    verify=True the run is a rerun of a logged experiment: instead of logging, its per-seed, per-fold
-    scores must equal the logged ones exactly. With save_models=True (always for the generator) every
-    fold and seed model is saved, see save_model. oom_retries: earlier attempts that ran out of GPU
-    memory (run_with_oom_retry), recorded in the run JSON."""
+    """Train and score one configuration on all its folds and seeds, save its predictions and log it.
+
+    verify=True: the run is a rerun of a logged experiment; instead of logging, its per-seed, per-fold
+    scores must equal the logged ones exactly.
+    save_models=True (always for the generator): every fold and seed model is saved (save_model).
+    oom_retries: earlier attempts that ran out of GPU memory (run_with_oom_retry), recorded in the run JSON.
+    """
     folds, seeds = list(cfg.get("folds", [0])), list(cfg.get("seeds", [0]))
     seq_fold = fold_of(splits).reindex(data.ids).to_numpy()
     window = int(cfg["window"])
     per_seed, fold_records, preds, inner_preds = {}, [], [], []
     start = time.time()
+
+    # 1. One model per (seed, fold): train it and predict the fold's frozen cutoffs, without and with
+    #    its temperature.
     for seed in seeds:
         raw, scaled = [], []
         for k in folds:
             log(f"{exp_id}: fold {k}, seed {seed}")
-            res = train_fold(cfg, data, k, seed, np.nonzero(seq_fold != k)[0], np.nonzero(seq_fold == k)[0], device, log)
+            train_idx, val_idx = np.nonzero(seq_fold != k)[0], np.nonzero(seq_fold == k)[0]
+            res = train_fold(cfg, data, k, seed, train_idx, val_idx, device, log)
             pred = predict_cutoffs(res, data, examples[examples["fold"] == k], window)
             cal = pred.copy()
             cal[EVENTS] = apply_temperature(pred[EVENTS].to_numpy(), res["temperature"])
-            raw.append(pred), scaled.append(cal)
+            raw.append(pred)
+            scaled.append(cal)
             preds.append(pred.assign(fold=k, seed=seed, temperature=res["temperature"]))
             inner_preds.append(res["inner_pred"].assign(fold=k, seed=seed, temperature=res["temperature"]))
-            fold_records.append({"seed": seed, "fold": k, **{key: v for key, v in res.items()
-                                                             if key not in ("model", "cat", "num", "norm", "inner_pred")}})
+            not_recorded = ("model", "cat", "num", "norm", "inner_pred")
+            fold_records.append({"seed": seed, "fold": k,
+                                 **{key: value for key, value in res.items() if key not in not_recorded}})
             if save_models or cfg["model"] == "generator":
                 save_model(exp_id, k, seed, res, cfg)
             del res
             if device.type == "cuda":
                 torch.cuda.empty_cache()
-        ex = examples[examples["fold"].isin(folds)]
-        r = score_cutoff_predictions(pd.concat(raw, ignore_index=True), ex, EVENTS)
-        c = score_cutoff_predictions(pd.concat(scaled, ignore_index=True), ex, EVENTS)
-        per_seed[seed] = {"cutoff_per_fold": r["per_fold"], "calibrated_per_fold": c["per_fold"]}
+        per_seed[seed] = _score_seed(raw, scaled, examples, folds)
 
-    # Headline: per fold, the mean over seeds; the seed spread is the std of the seeds' fold-averaged scores.
-    per_fold = {k: float(np.mean([per_seed[s]["cutoff_per_fold"][k] for s in seeds])) for k in folds}
-    cal_fold = {k: float(np.mean([per_seed[s]["calibrated_per_fold"][k] for s in seeds])) for k in folds}
-    seed_means = {s: float(np.mean(list(per_seed[s]["cutoff_per_fold"].values()))) for s in seeds}
-    all_pos = {k: float(np.mean([r["all_positions_logloss"] for r in fold_records if r["fold"] == k])) for k in folds}
+    # 2. Headline numbers (per fold, the mean over seeds), calibration check, saved predictions.
+    per_fold, cal_fold, seed_means, all_pos = _average_over_seeds(per_seed, fold_records, folds, seeds)
     pooled = pd.concat(preds, ignore_index=True)
-    y = pooled[["sequence_id", "prefix_len"]].merge(examples, how="left")["target"]
-    y = y.map({e: i for i, e in enumerate(EVENTS)}).to_numpy()
-    proba, proba_cal = pooled[EVENTS].to_numpy(), pooled[EVENTS].to_numpy().copy()
-    for idx in pooled.groupby(["seed", "fold"]).indices.values():
-        proba_cal[idx] = apply_temperature(proba[idx], pooled["temperature"].iloc[idx[0]])
-    _, ece_raw = reliability_table(proba, y)
-    _, ece_cal = reliability_table(proba_cal, y)
-    PRED_DIR.mkdir(parents=True, exist_ok=True)
-    pooled.to_parquet(PRED_DIR / f"{exp_id}.parquet", index=False)
-    # inner-validation predictions (uncalibrated, with each fold's temperature), e.g. for ensemble weights
-    inner = pd.concat(inner_preds, ignore_index=True)
-    inner.astype({e: np.float32 for e in EVENTS}).to_parquet(PRED_DIR / f"{exp_id}_inner.parquet", index=False)
+    ece_raw, ece_cal = _calibration_errors(pooled, examples)
+    _save_predictions(exp_id, pooled, inner_preds)
 
     if verify:
         return verify_rerun(exp_id, per_seed, log)
 
+    # 3. One row in the experiment log, and the full record in experiments/runs/<id>.json.
+    #    The seed spread is the std of the seeds' fold-averaged scores.
     mean = float(np.mean(list(per_fold.values())))
     std = float(np.std(list(per_fold.values()), ddof=1)) if len(folds) > 1 else ""
     calib = paired_delta(per_fold, cal_fold) if len(folds) > 1 else {"delta": cal_fold[folds[0]] - per_fold[folds[0]]}
@@ -599,7 +643,7 @@ def run_with_oom_retry(exp_id, cfg, data, splits, examples, device, notes="", lo
                 raise
             failed.append({"attempt": len(failed) + 1, "time": time.strftime("%Y-%m-%d %H:%M:%S"),
                            "error": str(e).splitlines()[0][:500]})
-        # outside the except block, so the failed attempt's tensors are no longer referenced by the traceback
+        # Outside the except block, so the failed attempt's tensors are no longer referenced by the traceback.
         gc.collect()
         if device.type == "cuda":
             torch.cuda.empty_cache()
@@ -607,12 +651,15 @@ def run_with_oom_retry(exp_id, cfg, data, splits, examples, device, notes="", lo
         time.sleep(wait)
 
 
+# --- saved models -------------------------------------------------------------------------------
+
 def model_path(exp_id: str, fold: int, seed: int):
+    """Where the model of one experiment, fold and seed is saved."""
     return MODEL_DIR / f"{exp_id}_fold{fold}_seed{seed}.pt"
 
 
 def save_model(exp_id, fold, seed, res, cfg) -> None:
-    """Weights, normaliser statistics, config and temperature of one fold-and-seed model."""
+    """Save the weights, normaliser statistics, config and temperature of one fold-and-seed model."""
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     torch.save({"state_dict": res["model"].state_dict(), "norm_stats": res["norm"].stats, "config": cfg,
                 "temperature": res["temperature"]}, model_path(exp_id, fold, seed))
@@ -623,7 +670,7 @@ def load_model(exp_id: str, fold: int, seed: int, data, device="cpu"):
     ckpt = torch.load(model_path(exp_id, fold, seed), map_location=device, weights_only=False)
     cfg, inputs = ckpt["config"], ckpt["config"]["inputs"]
     norm = StepNormaliser(sensors=inputs["sensors"], time=inputs["time"], lgbm_features=inputs["lgbm_features"])
-    norm.stats = ckpt["norm_stats"]
+    norm.stats = ckpt["norm_stats"]  # the statistics of the original inner-train systems, not refitted
     num = torch.as_tensor(norm.transform(data))
     model = MODELS[cfg["model"]](n_num=num.shape[2], use_categoricals=inputs["categoricals"], **cfg["model_params"])
     model.load_state_dict(ckpt["state_dict"])
@@ -648,8 +695,9 @@ def verify_rerun(exp_id, per_seed, log=print) -> dict:
 # --- smoke test ---------------------------------------------------------------------------------
 
 def smoke(cfg, data, splits, examples, device, epochs=2):
-    """`epochs` epochs on fold 0, twice with deterministic kernels and once without: checks the pipeline end
-    to end, that the deterministic run is bitwise repeatable, and what determinism costs. Nothing is logged."""
+    """`epochs` epochs on fold 0, twice with deterministic kernels and once without. Checks the pipeline
+    end to end, that the deterministic run is bitwise repeatable, and what determinism costs.
+    Nothing is logged."""
     seq_fold = fold_of(splits).reindex(data.ids).to_numpy()
     tr, va = np.nonzero(seq_fold != 0)[0], np.nonzero(seq_fold == 0)[0]
     preds, epoch_seconds = [], {}
@@ -683,6 +731,7 @@ def main():
                     help="rerun logged runs: save their predictions and require the logged scores, without logging")
     args = ap.parse_args()
 
+    # The jobs to run: (experiment id, config, notes) for every --run and every --trial.
     spec = load_spec(args.config)
     jobs = [(r, run_config(spec, r), spec["runs"][r].get("notes", "")) for r in args.run]
     for i in args.trial:
