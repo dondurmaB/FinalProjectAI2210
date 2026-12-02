@@ -108,14 +108,18 @@ Options of the chain: `--dry-run` (print the plan only), `--from <job>` (resume 
 **Sequence models**
 - `seq_data.py`: per-step inputs (event and categorical codes, raw sensors with missing masks, log
   gap, optional LightGBM features), padded per sequence; `StepNormaliser` fitted on inner-train only.
-- `models/sequence.py`: the interface the training loop expects (`forward`, `event_logits`, `loss`).
+- `models/sequence.py`: the interface the training loop expects (`forward`, `event_logits`, `loss`),
+  and the step-embedding helpers shared by the GRU, the Transformer and the generator
+  (`make_step_embeddings`, `embed_step_inputs`).
 - `models/gru.py`: embeddings + linear mixing + unidirectional GRU + linear head.
 - `models/transformer.py`: the same inputs + learned position embeddings, pre-LayerNorm causal
   blocks; `positions=False` for the ablation.
 - `train_seq.py`: the shared training loop: configs and random search, windows, early stopping and
   learning-rate halving on the inner split, temperature fitting, cutoff and inner predictions, saved
   models, deterministic seeds, out-of-memory retry, smoke test. Creates all GRU, Transformer and
-  generator experiments.
+  generator experiments. `train_fold` reads as four steps: inner split and normalisation; model,
+  optimizer and schedule; epochs with early stopping (`TrainingBatches`, `_train_one_epoch`,
+  `_inner_val_losses`); temperature and predictions.
 - `calibration.py`: fitting and applying a temperature; reliability tables (ECE).
 
 **Combining models and the test set**
