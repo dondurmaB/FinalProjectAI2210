@@ -1,23 +1,35 @@
-"""Shared PyTorch training loop for the sequence models (GRU, Transformer).
+"""Shared PyTorch training loop for the sequence models (GRU, Transformer, generator).
 
     python -m src.train_seq --config configs/gru.yaml --run E058 --run E059   # runs from the config, in order
     python -m src.train_seq --config configs/gru.yaml --trial 3               # one random-search trial (fold 0)
     python -m src.train_seq --config configs/gru.yaml --smoke                 # pipeline + determinism check, no logging
 
-Protocol (DECISIONS.md #24-#27):
-* Training is causal next-event prediction at every position: one forward pass per sequence (or per
-  history window) gives a prediction at every step, and the loss averages over all of them.
-* Per fold, the training systems are split into inner-train and inner-validation with the same
-  grouped split as LightGBM. Normalisation is fitted on inner-train, early stopping and the
-  temperature on inner-validation (positions with prefix 90-220). Fold k's validation systems are
-  only scored, at the frozen cutoffs, through src.evaluation.score_cutoff_predictions.
-* Every run saves its predictions under results/predictions: <id>.parquet at the frozen cutoffs and
-  <id>_inner.parquet at the inner-validation positions (the rows LightGBM's inner split predicts too).
-* With --save-models (the final runs; generators always), every fold and seed model is saved under
+How one model is trained on one fold (train_fold):
+
+1. The fold's training systems are split again into inner-train (90%) and inner-validation (10%),
+   with the same grouped split as LightGBM.
+2. The numeric inputs are standardised with statistics from inner-train only.
+3. For up to max_epochs epochs:
+   * shuffle the inner-train sequences (or history windows) and go through them in batches; for each
+     batch: forward pass, loss, backward pass, gradient clipping, optimizer step;
+   * compute the log loss on inner-validation, at test-like positions (prefix 90-220);
+   * keep the weights of the best epoch so far, and stop when it has not improved for `patience` epochs.
+4. A temperature is fitted on inner-validation, and the fold's validation systems are predicted.
+
+Training is next-event prediction at every position: because the models are causal, one forward pass
+over a sequence gives a prediction at every step, and the loss averages over all of them.
+Fold k's validation systems are only scored, at the frozen cutoffs, through
+src.evaluation.score_cutoff_predictions (DECISIONS.md #24-#27).
+
+Outputs:
+* every run saves its predictions under results/predictions: <id>.parquet at the frozen cutoffs and
+  <id>_inner.parquet at the inner-validation positions (the rows LightGBM's inner split predicts too);
+* with --save-models (the final runs; generators always), every fold and seed model is saved under
   models/ with its normaliser statistics and temperature, for the test predictions (src/predict_test.py).
-* Fixed seeds and deterministic kernels, so a run can be repeated exactly on the same hardware.
-* A run that hits a CUDA out-of-memory error (the cluster's GPUs can be shared with other users' jobs)
-  is restarted from scratch after 5 minutes, at most twice; the retries are recorded in its run JSON.
+
+Seeds are fixed and the kernels deterministic, so a run can be repeated exactly on the same hardware.
+A run that hits a CUDA out-of-memory error (the cluster's GPUs can be shared with other users' jobs)
+is restarted from scratch after 5 minutes, at most twice; the retries are recorded in its run JSON.
 """
 import os
 
@@ -52,38 +64,52 @@ from src.validation import MAX_PREFIX, MIN_PREFIX, N_CUTOFFS, SEED, cutoff_examp
 MODELS = {"gru": GRUModel, "transformer": TransformerModel, "generator": GeneratorGRU}
 PRED_DIR = OUTPUT_ROOT / "results" / "predictions"
 MODEL_DIR = OUTPUT_ROOT / "models"  # fold models (+ normaliser, temperature) for sampling and test predictions; git-ignored
-INNER_FRAC = 0.1
+INNER_FRAC = 0.1  # share of the training systems used for inner validation
 STEPS_PER_CHUNK = 2 ** 18  # inference batch size, in steps (sequences x time); small, as the GPU may be shared
 OOM_RETRIES, OOM_WAIT = 2, 300  # restarts after a CUDA out-of-memory error, and seconds to wait before each
 
 
 # --- configuration -----------------------------------------------------------------------------
+# A config file (configs/*.yaml) has a `base` configuration, named `runs` that change parts of it,
+# and an optional random `search`.
 
 def _merge(base: dict, over: dict) -> dict:
+    """A copy of `base` with the values of `over` on top; nested dicts are merged, not replaced.
+
+    Example: _merge({"train": {"lr": 0.1, "patience": 6}}, {"train": {"lr": 0.01}})
+             -> {"train": {"lr": 0.01, "patience": 6}}
+    """
     out = copy.deepcopy(base)
-    for k, v in over.items():
-        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else copy.deepcopy(v)
+    for key, value in over.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _merge(out[key], value)
+        else:
+            out[key] = copy.deepcopy(value)
     return out
 
 
 def load_spec(path) -> dict:
+    """Read a YAML config file."""
     with open(path) as f:
         return yaml.safe_load(f)
 
 
 def run_config(spec: dict, run_id: str) -> dict:
-    """Config of a run: `base`, then the run it `extends` (recursively), then its own overrides."""
+    """The config of a named run: `base`, then the run it `extends` (recursively), then its own changes."""
     run = spec["runs"][run_id]
     parent = run_config(spec, run["extends"]) if "extends" in run else spec["base"]
-    return _merge(parent, {k: v for k, v in run.items() if k != "extends"})
+    own_changes = {key: value for key, value in run.items() if key != "extends"}
+    return _merge(parent, own_changes)
 
 
 def search_configs(spec: dict) -> list:
-    """Random-search trials: trial 0 = base (unless include_base: false); then distinct seeded draws from
-    spec['search']['space'].
+    """The trials of a random hyperparameter search.
 
-    Space entries are lists (pick one) or {log_uniform: [lo, hi]}; keys are 'section.param', or a
-    top-level key such as 'window'.
+    Trial 0 is the base config (unless include_base: false); the other trials are distinct random
+    draws (seeded, so always the same) from spec['search']['space']. A space entry is either a list
+    (pick one value) or {log_uniform: [lo, hi]} (a value spread evenly on a log scale, rounded to 2
+    significant digits). Keys look like 'section.param' (e.g. 'train.lr') or a top-level key such
+    as 'window'. Returns a list of {"overrides": the drawn values, "config": the full config}.
     """
     search = spec["search"]
     rng = np.random.default_rng(SEED)
@@ -96,29 +122,36 @@ def search_configs(spec: dict) -> list:
                 draw[key] = float(f"{10 ** rng.uniform(lo, hi):.2g}")
             else:
                 draw[key] = values[int(rng.integers(len(values)))]
-        if draw not in trials:
+        if draw not in trials:  # skip a draw that repeats an earlier trial
             trials.append(draw)
+
     configs = []
     for draw in trials:
+        # Turn {"train.lr": 0.001, "window": 32} into {"train": {"lr": 0.001}, "window": 32}.
         over = {}
-        for key, v in draw.items():
+        for key, value in draw.items():
             if "." in key:
                 section, param = key.split(".")
-                over.setdefault(section, {})[param] = v
+                over.setdefault(section, {})[param] = value
             else:
-                over[key] = v
+                over[key] = value
         configs.append({"overrides": draw, "config": _merge(_merge(spec["base"], over), search.get("fixed", {}))})
     return configs
 
 
 def trial_id(spec: dict, i: int) -> str:
+    """Experiment id of search trial i, e.g. E058 for trial 0 when first_id is 58."""
     return f"E{spec['search']['first_id'] + i:03d}"
 
 
 # --- determinism and devices --------------------------------------------------------------------
 
 def set_seed(seed: int, deterministic: bool = True) -> None:
-    """Seeds everything; deterministic=False (smoke test only) measures what the deterministic kernels cost."""
+    """Seed every random number generator, so a run can be repeated exactly.
+
+    deterministic=False (smoke test only) allows faster, non-repeatable GPU kernels, to measure what
+    determinism costs.
+    """
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)  # also seeds every CUDA device
@@ -130,6 +163,7 @@ def set_seed(seed: int, deterministic: bool = True) -> None:
 
 
 def device_info(device: torch.device) -> dict:
+    """Software and hardware details, stored in the run JSON."""
     info = {"device": str(device), "torch": torch.__version__, "cuda": torch.version.cuda,
             "cudnn": torch.backends.cudnn.version() if torch.cuda.is_available() else None,
             "cpu_threads": torch.get_num_threads()}
@@ -143,10 +177,18 @@ def device_info(device: torch.device) -> dict:
 # --- windows and prediction ---------------------------------------------------------------------
 
 def training_windows(lengths: np.ndarray, seq_idx: np.ndarray, window: int):
-    """Overlapping windows (stride window // 2) that give every position of a sequence exactly one
-    loss term, with at least window - stride earlier steps of context (fewer at the start).
+    """Cut sequences into overlapping training windows when the model sees only `window` steps.
 
-    Returns arrays (seq, start, loss_from): the loss of a window counts positions >= loss_from.
+    Windows start every `stride = window // 2` steps. Each position of a sequence gets exactly one
+    loss term: a window only counts the positions from `loss_from` on, so that every counted position
+    has at least window - stride earlier steps of context (fewer at the very start of a sequence).
+
+    Example with window 4 (stride 2) on a sequence with targets at positions 0..6:
+        window starting at 0 counts positions 0, 1, 2, 3
+        window starting at 2 counts positions 4, 5
+        window starting at 4 counts positions 6
+
+    Returns arrays (seq, start, loss_from), one entry per window.
     """
     stride = max(1, window // 2)
     seqs, starts, loss_from = [], [], []
@@ -157,14 +199,19 @@ def training_windows(lengths: np.ndarray, seq_idx: np.ndarray, window: int):
             first = 0 if start == 0 else start + window - stride
             if first > last_target:
                 break
-            seqs.append(i), starts.append(start), loss_from.append(first)
+            seqs.append(i)
+            starts.append(start)
+            loss_from.append(first)
             start += stride
     return np.array(seqs), np.array(starts), np.array(loss_from)
 
 
 def _in_chunks(n: int, per_batch: int, run) -> None:
-    """run(lo, hi) over [0, n) in chunks; after a CUDA out-of-memory error the chunk is halved and retried
-    (the cluster's GPUs can be shared with other processes, so free memory varies)."""
+    """Call run(lo, hi) on consecutive chunks of [0, n).
+
+    After a CUDA out-of-memory error the chunk size is halved and the chunk is retried (the cluster's
+    GPUs can be shared with other processes, so the free memory varies).
+    """
     lo = 0
     while lo < n:
         hi = min(n, lo + per_batch)
@@ -181,69 +228,79 @@ def _in_chunks(n: int, per_batch: int, run) -> None:
 
 @torch.no_grad()
 def predict_log_proba(model, cat, num, seq_idx, pos, window: int, max_len: int) -> np.ndarray:
-    """log p(next event) after step pos[i] of sequence seq_idx[i], using at most `window` steps of history
-    (steps pos - window + 1 .. pos). With window >= max_len, one pass per sequence covers all its positions.
-    cat and num stay in CPU memory; each chunk is moved to the model's device."""
-    model.eval()
+    """log p(next event) after step pos[i] of sequence seq_idx[i]: an array [n, 14].
+
+    The model sees at most `window` steps of history (steps pos - window + 1 .. pos).
+    * Full history (window >= max_len): one forward pass per sequence gives the predictions at all
+      its positions at once; we pick out the requested ones.
+    * Shorter window: one forward pass per requested position, over the window that ends there.
+    cat and num stay in CPU memory; each chunk is moved to the model's device.
+    """
+    model.eval()  # dropout off
     device = next(model.parameters()).device
     out = np.empty((len(seq_idx), len(EVENTS)), dtype=np.float64)
     if window >= max_len:
-        uniq = np.unique(seq_idx)
+        unique_seqs = np.unique(seq_idx)
 
         def run(lo, hi):
-            seqs = uniq[lo:hi]
-            sel = np.nonzero(np.isin(seq_idx, seqs))[0]
-            s = torch.as_tensor(seqs)
-            logits = model.event_logits(model(cat[s].to(device), num[s].to(device)))
-            local = torch.as_tensor(np.searchsorted(seqs, seq_idx[sel]), device=device)
-            lp = F.log_softmax(logits[local, torch.as_tensor(pos[sel], device=device)].double(), dim=-1)
-            out[sel] = lp.cpu().numpy()
-        _in_chunks(len(uniq), max(1, STEPS_PER_CHUNK // max_len), run)
+            chunk_seqs = unique_seqs[lo:hi]
+            rows = np.nonzero(np.isin(seq_idx, chunk_seqs))[0]  # requested predictions in this chunk
+            chunk = torch.as_tensor(chunk_seqs)
+            logits = model.event_logits(model(cat[chunk].to(device), num[chunk].to(device)))  # [chunk, T, 14]
+            row_in_chunk = torch.as_tensor(np.searchsorted(chunk_seqs, seq_idx[rows]), device=device)
+            step = torch.as_tensor(pos[rows], device=device)
+            out[rows] = F.log_softmax(logits[row_in_chunk, step].double(), dim=-1).cpu().numpy()
+        _in_chunks(len(unique_seqs), max(1, STEPS_PER_CHUNK // max_len), run)
     else:
         start = np.maximum(pos - window + 1, 0)
 
         def run(lo, hi):
-            s, st = torch.as_tensor(seq_idx[lo:hi]), torch.as_tensor(start[lo:hi])
-            t = torch.clamp(st[:, None] + torch.arange(window), max=max_len - 1)
-            logits = model.event_logits(model(cat[s[:, None], t].to(device), num[s[:, None], t].to(device)))
-            last = torch.as_tensor(pos[lo:hi] - start[lo:hi], device=device)
-            lp = F.log_softmax(logits[torch.arange(hi - lo, device=device), last].double(), dim=-1)
-            out[lo:hi] = lp.cpu().numpy()
+            chunk_seqs, chunk_starts = torch.as_tensor(seq_idx[lo:hi]), torch.as_tensor(start[lo:hi])
+            # steps[i] = the window of prediction i (steps beyond the end are clamped to the last one)
+            steps = torch.clamp(chunk_starts[:, None] + torch.arange(window), max=max_len - 1)
+            logits = model.event_logits(model(cat[chunk_seqs[:, None], steps].to(device),
+                                              num[chunk_seqs[:, None], steps].to(device)))
+            last = torch.as_tensor(pos[lo:hi] - start[lo:hi], device=device)  # where pos sits inside its window
+            out[lo:hi] = F.log_softmax(logits[torch.arange(hi - lo, device=device), last].double(), dim=-1).cpu().numpy()
         _in_chunks(len(seq_idx), max(1, STEPS_PER_CHUNK // window), run)
     return out
 
 
 @torch.no_grad()
 def predict_gap_log_prob(model, cat, num, next_event, next_gap, seq_idx, pos, max_len: int) -> np.ndarray:
-    """log p(gap before the true next event | history, that event) after step pos[i] of sequence seq_idx[i],
-    for models with a gap head (the generator; full history only)."""
+    """log p(gap before the true next event | history, that event) after step pos[i] of sequence
+    seq_idx[i], for models with a gap head (the generator; full history only)."""
     model.eval()
     device = next(model.parameters()).device
     out = np.empty(len(seq_idx), dtype=np.float64)
-    uniq = np.unique(seq_idx)
+    unique_seqs = np.unique(seq_idx)
 
     def run(lo, hi):
-        seqs = uniq[lo:hi]
-        sel = np.nonzero(np.isin(seq_idx, seqs))[0]
-        s = torch.as_tensor(seqs)
-        lp = model.gap_log_prob(model(cat[s].to(device), num[s].to(device)), next_event[s].to(device), next_gap[s].to(device))
-        local = torch.as_tensor(np.searchsorted(seqs, seq_idx[sel]), device=device)
-        out[sel] = lp[local, torch.as_tensor(pos[sel], device=device)].double().cpu().numpy()
-    _in_chunks(len(uniq), max(1, STEPS_PER_CHUNK // max_len), run)
+        chunk_seqs = unique_seqs[lo:hi]
+        rows = np.nonzero(np.isin(seq_idx, chunk_seqs))[0]
+        chunk = torch.as_tensor(chunk_seqs)
+        output = model(cat[chunk].to(device), num[chunk].to(device))
+        gap_lp = model.gap_log_prob(output, next_event[chunk].to(device), next_gap[chunk].to(device))  # [chunk, T]
+        row_in_chunk = torch.as_tensor(np.searchsorted(chunk_seqs, seq_idx[rows]), device=device)
+        out[rows] = gap_lp[row_in_chunk, torch.as_tensor(pos[rows], device=device)].double().cpu().numpy()
+    _in_chunks(len(unique_seqs), max(1, STEPS_PER_CHUNK // max_len), run)
     return out
 
 
 def positions(lengths, seq_idx, lo_prefix=1, hi_prefix=None):
-    """All (sequence, step) pairs with a next event and prefix length (step + 1) in [lo_prefix, hi_prefix]."""
+    """All (sequence, step) pairs that have a next event and a prefix length (step + 1) in
+    [lo_prefix, hi_prefix]. Returns two arrays: sequence numbers and steps."""
     seqs, pos = [], []
     for i in seq_idx:
         top = lengths[i] - 2 if hi_prefix is None else min(lengths[i] - 2, hi_prefix - 1)
-        p = np.arange(lo_prefix - 1, top + 1)
-        seqs.append(np.full(len(p), i)), pos.append(p)
+        steps = np.arange(lo_prefix - 1, top + 1)
+        seqs.append(np.full(len(steps), i))
+        pos.append(steps)
     return np.concatenate(seqs), np.concatenate(pos)
 
 
 def mean_nll(log_proba, y) -> float:
+    """Mean negative log-likelihood of the true classes y: the log loss."""
     return float(-log_proba[np.arange(len(y)), y].mean())
 
 
