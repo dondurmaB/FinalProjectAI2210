@@ -1,0 +1,56 @@
+@page {
+  size: A4;
+  margin: 20mm 21mm 20mm 21mm;
+  @bottom-center { content: counter(page); font: 9pt Charter, Georgia, serif; color: #444; }
+}
+@page cover { @bottom-center { content: none; } }
+
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body {
+  font-family: Charter, "Bitstream Charter", Georgia, serif;
+  font-size: 11.5pt;
+  line-height: 1.45;
+  color: #111;
+  margin: 0;
+  text-align: justify;
+  hyphens: auto;
+}
+h1 { font-size: 15pt; margin: 0 0 2mm; text-align: left; }
+h2 {
+  font-size: 12.5pt; margin: 6mm 0 2mm; color: #1d3f66;
+  break-after: avoid; text-align: left;
+}
+h2:first-child { margin-top: 0; }
+p { margin: 0 0 2.2mm; }
+ul { margin: 0 0 1.8mm; padding-left: 4.5mm; }
+li { margin-bottom: 0.9mm; text-align: left; }
+b.lead { color: #1d3f66; }
+code, .mono { font-family: Menlo, "SF Mono", monospace; font-size: 8.4pt; }
+
+table {
+  border-collapse: collapse; width: 100%; margin: 1.6mm 0 1.2mm;
+  font-size: 9.6pt; line-height: 1.3; break-inside: avoid; text-align: left;
+}
+thead th { border-top: 1.2px solid #111; border-bottom: 0.8px solid #111; font-weight: 700; }
+tbody tr:last-child td { border-bottom: 1.2px solid #111; }
+th, td { padding: 0.9mm 1.6mm; vertical-align: top; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr.best td { font-weight: 700; }
+.cap { font-size: 9pt; color: #333; margin: 0.4mm 0 2.4mm; text-align: left; }
+.cap b { color: #111; }
+
+figure { margin: 0; break-inside: avoid; }
+figure img { width: 100%; display: block; }
+.fig-right { float: right; width: 90mm; margin: 0.5mm 0 1.5mm 4mm; }
+.fig-right figcaption, figure figcaption { font-size: 8.8pt; color: #333; line-height: 1.25; text-align: left; margin-top: 0.8mm; }
+.clear { clear: both; }
+
+pre.roll {
+  font-family: Menlo, "SF Mono", monospace; font-size: 7.6pt; line-height: 1.45;
+  background: #f4f6f8; border-left: 2px solid #1d3f66; padding: 1.4mm 2.4mm;
+  margin: 1.2mm 0 1.8mm; white-space: pre; break-inside: avoid;
+}
+.math { font-style: italic; white-space: nowrap; }
+.refs p { padding-left: 6mm; text-indent: -6mm; margin-bottom: 1.4mm; text-align: left; }
+.page-break { break-before: page; }

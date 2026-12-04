@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>EventFlow: Temporal Event Prediction (AI2210 Final Report)</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<h2>1. Introduction</h2>
+<p>We predict which of 14 event types comes next in the operational history of a simulated system. Each prediction is a probability distribution scored with multiclass log loss, <span class="math">LogLoss = −(1/N) Σ<sub>i</sub> log p<sub>i,y<sub>i</sub></sub></span>. We first built a validation setup that copies the test conditions as closely as possible, then compared three model families that use the history in genuinely different ways: LightGBM on hand-made history features, a GRU and a causal Transformer. The GRU was the best single model. An ensemble of all three, with weights fitted on an inner validation split, reaches a <b>CV log loss of 1.4290 and a test log loss of 1.4414</b>, against 1.7326 and 1.7525 for the template logistic regression. We also used a reduced GRU as an autoregressive generator and compared its rollouts with real held-out continuations. The main things we learned were:</p>
+<ul>
+  <li>The event history is what matters most. Features describing how long ago each event type last happened gave by far the largest gain.</li>
+  <li>The GRU, reading the raw sequence, beat LightGBM with our features in every fold, and adding our features to the GRU did not help it.</li>
+  <li>The Transformer only became competitive once we limited its history to the last 32 events.</li>
+  <li>Tuning and ensembling gave much smaller gains than features and model choice.</li>
+</ul>
+
+<h2>2. Data understanding</h2>
+<figure class="fig-right">
+  <img src="../../results/figures/eda_transition_matrix.png" alt="Transition matrix">
+  <figcaption><b>Figure 1.</b> P(next event | current event) on the training data. RECOVERY repeats 73% of the time and COOLING_FAULT 57%: events come in runs.</figcaption>
+</figure>
+<p>The data has 6,500 training and 900 test systems. Each row is one event with a timestamp, an event type (14 classes), six other categorical fields (e.g. subsystem, device family) and 16 numerical sensors. The EDA (<code>notebooks/01_eda.ipynb</code>) produced the findings that shaped our design:</p>
+<ul>
+  <li><b>Test prefix lengths.</b> The spec says 90–250 events, but the test file covers 90–220, and 77% of training systems end before 220 events. This drove the validation design (Section 3).</li>
+  <li><b>Warm-up phase.</b> The first ≈ 30 events are much harder (baseline log loss ≈ 2.1); from about event 90 the loss is flat. The test never asks about the warm-up.</li>
+  <li><b>Cycles.</b> Sequences repeat patterns such as fault → recovery → check (Figure 1), so <i>how long ago</i> each event type last happened is informative, not only the last event.</li>
+  <li><b>Gaps depend on the event type</b>, so the generator models the gap given the event.</li>
+  <li><b>Clipped gaps.</b> All gaps lie in [0.05, 7.5]; 0.27% sit exactly at 0.05 and 0.04% at 7.5. The generator treats these as censored values.</li>
+  <li><b>Missing sensors</b> looked random with respect to the next event; ablations later confirmed that missingness indicators add nothing.</li>
+</ul>
+<div class="clear"></div>
+
+<h2>3. Validation methodology</h2>
+<p>We built validation before any model, because every later decision depends on it. <b>Grouped folds:</b> 5-fold <code>GroupKFold</code> over <code>sequence_id</code>, so a system is never in both training and validation (rows of one system are strongly correlated; the test consists of new systems, and inside a system features only use past events). <b>Test-like cutoffs:</b> the template scores every position, but the test asks one question per system after 90–220 events. We score each validation system at 5 cutoffs (32,500 examples). Sampling uniformly within each system's own range gave a median of 129 events against 155 on the test, so we weighted cutoff lengths to be uniform on 90–220 when pooled; this matches the test prefix-length distribution (KS p = 0.89). Only test prefix <i>lengths</i> were used, never test labels. Folds and cutoffs are frozen in a file so every model is scored on the same examples.</p>
+
+
+<table>
+<thead><tr><th>Baseline</th><th class="n">Test log loss</th><th class="n">CV at cutoffs (mean ± fold std)</th><th class="n">CV at all positions</th></tr></thead>
+<tbody>
+<tr><td>Uniform</td><td class="n">2.6391</td><td class="n">2.6391 ± 0.000</td><td class="n">2.6391</td></tr>
+<tr><td>Transition table</td><td class="n">1.8071</td><td class="n">1.7820 ± 0.006</td><td class="n">1.8361</td></tr>
+<tr><td>Template logistic regression</td><td class="n">1.7525</td><td class="n">1.7326 ± 0.005</td><td class="n">1.7883</td></tr>
+</tbody></table>
+<p class="cap"><b>Table 1.</b> Baselines re-scored on our validation setup.</p>
+<p>Both CV scores sit ≈ 0.02 below test, well within the test standard error (≈ 0.04 with 900 examples). More importantly, the gap between the two models is almost identical (0.049 locally, 0.055 on test), and ranking models is what validation is for. Scoring at all positions makes baselines look 0.05 worse, almost entirely from the warm-up, so the template's validation would have been misleading.</p>
+<figure style="margin:1mm 0 2mm">
+  <img src="../../results/figures/val_cutoff_lengths.png" alt="Cutoff length distributions" style="width:72%;margin:0 auto">
+  <figcaption><b>Figure 2.</b> Prefix-length distributions. Cutoffs drawn uniformly per system (a) are biased towards short prefixes because short systems can only offer early cutoffs; our weighted, frozen cutoffs (b) match the 900 test prefixes (KS p = 0.89).</figcaption>
+</figure>
+<p><b>Inner split and paired comparisons.</b> Inside each training fold a further set of systems is held out. Early stopping, temperature scaling, hyperparameter selection and ensemble weights are fitted on it, so the scored fold is only used for reporting. All preprocessing (scalers, imputers, encoders) is fitted on training rows only. Comparisons report the mean per-fold difference ± std and the number of folds agreeing in sign; for neural networks we only count effects larger than the measured seed-to-seed noise.</p>
+
+<h2>4. Feature engineering and representations</h2>
+<p>For LightGBM each prefix becomes one row of history features in named groups. Sensor "own past mean" is an expanding mean over earlier rows only, and no feature uses total sequence length; a unit test computes features on full sequences and on randomly cut copies and requires identical values on the shared rows. We ablated each group by adding it alone to the current row and by removing it from the full set (on 25% of training rows to save compute, so only the paired differences are comparable).</p>
+
+<table>
+<thead><tr><th>Group</th><th>Contents (and why we expected it to help)</th><th class="n">Δ added to current row (1.723)</th><th class="n">Δ removed from all (1.508)</th></tr></thead>
+<tbody>
+<tr><td>recency</td><td>events and time since each type last occurred (captures cycles)</td><td class="n">−0.188 ± 0.005 (5/5)</td><td class="n">+0.043 ± 0.005 (5/5)</td></tr>
+<tr><td>counts</td><td>per-type counts in recent windows (recent activity)</td><td class="n">−0.137 ± 0.008 (5/5)</td><td class="n">+0.012 ± 0.001 (5/5)</td></tr>
+<tr><td>lags</td><td>last <i>k</i> event types (short-term order)</td><td class="n">−0.126 ± 0.009 (5/5)</td><td class="n">+0.003 ± 0.003 (5/5)</td></tr>
+<tr><td>sensors</td><td>sensors relative to own past mean, short trends (systems differ in normal levels)</td><td class="n">−0.041 ± 0.006 (5/5)</td><td class="n">+0.003 ± 0.003 (5/5)</td></tr>
+<tr><td>time</td><td>time gaps, recent event rate (bursts)</td><td class="n">−0.010 ± 0.002 (5/5)</td><td class="n">+0.003 ± 0.002 (5/5)</td></tr>
+<tr><td>position</td><td>events seen so far, elapsed time (life-cycle effects)</td><td class="n">−0.005 ± 0.002 (5/5)</td><td class="n">+0.000 ± 0.002 (3/5)</td></tr>
+<tr><td>missing</td><td>missing-value indicators</td><td class="n">−0.000 ± 0.002 (3/5)</td><td class="n">+0.001 ± 0.002 (3/5)</td></tr>
+</tbody></table>
+<p class="cap"><b>Table 2.</b> LightGBM feature groups and fold-paired ablations (negative = better; brackets = folds agreeing). The "current" group is the template's current row.</p>
+<p>Recency is the best group alone and the only one whose removal hurts a lot. Counts and lags are strong alone but largely redundant given recency, since they describe the same history. Sensors add a real but secondary signal; position and missingness do not help, matching the EDA. <b>Other things that did not help:</b> training simple baselines only on positions ≥ 30 improved them by just 0.002–0.007, so we kept all positions (the history features and sequence models need the data), and adding all LightGBM features as extra GRU inputs gave nothing (Section 6). <b>Sequence-model inputs:</b> at each step the GRU and Transformer receive an event-type embedding, embeddings of the other categorical fields, the 16 sensors (standardised on training systems) with missing-value masks, and the log time gap since the previous event.</p>
+
+<h2>5. Models and tuning</h2>
+<p>We compared one classical model and two deep architectures chosen because they use the history differently.</p>
+<table>
+<thead><tr><th style="width:17%">Model</th><th style="width:31%">How it uses the data</th><th style="width:26%">Strength</th><th style="width:26%">Limitation</th></tr></thead>
+<tbody>
+<tr><td><b>LightGBM</b></td><td>one row of hand-made history features per prefix</td><td>fast, strong on tabular data, no GPU</td><td>knows only what our features tell it</td></tr>
+<tr><td><b>GRU</b> (2-layer)</td><td>reads the raw sequence step by step; trained causally, giving a prediction at every position in one pass</td><td>learns its own history summary, incl. raw sensor and timing sequences; data-efficient</td><td>sequential processing, slower to train</td></tr>
+<tr><td><b>Causal Transformer</b></td><td>decoder-only, pre-LayerNorm, causal attention, learned position embeddings</td><td>direct access to any earlier step; parallel training</td><td>no built-in sense of order; more freedom to overfit</td></tr>
+</tbody></table>
+<p><b>Tuning protocol.</b> Every family got the same budget of 24 random-search trials, ranked on the inner split. For the neural networks the search ran on fold 0 and the winner was trained on all 5 folds with 3 seeds; all models use early stopping on the inner split. Temperature scaling (logits / T) was applied only if it improved the score in ≥ 4 of 5 folds, a rule fixed before seeing results.</p>
+<table>
+<thead><tr><th>Model</th><th>Configuration</th><th class="n">CV log loss</th><th class="n">Δ vs LightGBM</th></tr></thead>
+<tbody>
+<tr><td>Template logistic regression</td><td>current row only</td><td class="n">1.7326</td><td class="n"></td></tr>
+<tr><td>LightGBM (E056)</td><td>15 leaves, ≥ 1,000 rows/leaf, strong L2, lr 0.03</td><td class="n">1.4807 ± 0.004</td><td class="n"></td></tr>
+<tr class="best"><td>GRU (E082)</td><td>128 units × 2 layers, dropout 0.1, 184k params, full history</td><td class="n">1.4454</td><td class="n">−0.035 ± 0.003 (5/5)</td></tr>
+<tr><td>Transformer round 1 (E113)</td><td>full history</td><td class="n">1.4957</td><td class="n">+0.015 ± 0.006 (5/5)</td></tr>
+<tr><td>Transformer round 2 (E146)</td><td>d<sub>model</sub> 256, 4 layers, 8 heads, last 32 events</td><td class="n">1.4575</td><td class="n">−0.023 ± 0.005 (5/5)</td></tr>
+</tbody></table>
+<p class="cap"><b>Table 3.</b> Tuned models (means over 3 seeds, temperature-scaled where the rule applied; Δ fold-paired). With seed averaging (Section 7) E146 reaches 1.4442.</p>
+<p><b>LightGBM.</b> Tuning gained only 0.006 over defaults, versus 0.24 from features. The best configurations used small, heavily regularised trees that stop the model memorising individual systems; inner-split selection agreed with the scored folds (Spearman 0.96). It was already calibrated (T = 0.99–1.00; mean confidence 0.529 vs accuracy 0.526).</p>
+<p><b>GRU.</b> The top five trials were within 0.0014 (below seed noise), so we took the top one, which was also the smallest. The search showed a size–regularisation trade-off: small/low-dropout and large/high-dropout both worked, while large/low-dropout overfitted and stopped after ≈ 7 epochs. Temperature scaling (T = 1.005–1.021) gained only 0.0002.</p>
+<p><b>Transformer.</b> Round 1 used the full history and was the weakest model (1.4957); its ablations showed that a 32-event window improved it by 0.044. Picking a winner from those ablations would mean selecting on scored folds, so we ran a second, pre-registered 24-trial search adding window length (32/64/128/full) and position embeddings (on/off). We report this openly as a round informed by the first. Best inner-validation scores were clearly ordered by window (1.4429 at 32, 1.4558 at 64, 1.4891 at 128, 1.4922 full), and all top-11 trials kept position embeddings on. E146 beat round 1 by 0.038 in every fold. Our explanation: with only 6,500 systems, attention over up to 250 learned positions overfits, while the GRU's step-by-step structure keeps it in check.</p>
+
+<h2>6. Ablations and error analysis</h2>
+<p>Each ablation changes one factor and is compared fold by fold with the full model trained with the same seed; "beyond noise" counts folds where the change exceeds that fold's seed-to-seed std.</p>
+<table>
+<thead><tr><th>Ablation</th><th class="n">GRU: Δ vs full</th><th class="n">beyond noise</th><th class="n">Transformer R1: Δ vs full</th><th class="n">beyond noise</th></tr></thead>
+<tbody>
+<tr><td>no sensors</td><td class="n">+0.0128 ± 0.0028 (5/5)</td><td class="n">5/5</td><td class="n">+0.0033 ± 0.0063 (4/5)</td><td class="n">2/5</td></tr>
+<tr><td>no time gaps</td><td class="n">+0.0143 ± 0.0008 (5/5)</td><td class="n">5/5</td><td class="n">+0.0065 ± 0.0061 (5/5)</td><td class="n">2/5</td></tr>
+<tr><td>last 32 events only</td><td class="n">+0.0139 ± 0.0049 (5/5)</td><td class="n">5/5</td><td class="n">−0.0444 ± 0.0034 (5/5)</td><td class="n">5/5</td></tr>
+<tr><td>last 128 events only</td><td class="n">+0.0005 ± 0.0017 (3/5)</td><td class="n">2/5</td><td class="n">−0.0136 ± 0.0071 (5/5)</td><td class="n">5/5</td></tr>
+<tr><td>events + time gaps only</td><td class="n">+0.0129 ± 0.0027 (5/5)</td><td class="n">5/5</td><td class="n">+0.0034 ± 0.0069 (3/5)</td><td class="n">2/5</td></tr>
+<tr><td>no position embeddings</td><td class="n">–</td><td class="n">–</td><td class="n">−0.0124 ± 0.0061 (5/5)</td><td class="n">4/5</td></tr>
+<tr><td>+ all LightGBM features</td><td class="n">+0.0009 ± 0.0027 (2/5)</td><td class="n">within noise</td><td class="n">–</td><td class="n">–</td></tr>
+</tbody></table>
+<p class="cap"><b>Table 4.</b> Controlled ablations of the sequence models (positive = worse).</p>
+<p><b>What the GRU ablations show.</b> Removing the sensors or the time gaps each costs the GRU about 0.013 to 0.014. For LightGBM, removing the sensor or time feature groups cost only about 0.003. This suggests the GRU gets more out of the raw sensor and timing sequences than our hand-made features did. The comparison is only qualitative, though: the LightGBM ablations used 25% of the rows and removed engineered features while the other history features stayed in. History beyond 128 events is not needed, but 32 events is too short, so the useful signal lies somewhere between 32 and 128 events back. "Events + time gaps only" scores the same as "no sensors", so the other categorical fields add nothing, at least when sensors are absent. Finally, adding our LightGBM features to the GRU did not help, which means the network already builds its own summary of the history.</p>
+<p><b>The two architectures behave in opposite ways.</b> A short window hurts the GRU but strongly helps the Transformer. Round 1 said removing position embeddings helps, yet at a 32-event window all of round 2's best trials kept them. Both can hold: over a full history embeddings let the model overfit, while in a short window it needs them to know event order. This interaction is a limitation of one-factor-at-a-time ablation, and round 2 had no full-history trial with embeddings on to measure it cleanly. The full-history Transformer also barely used sensors and gaps (changes within seed noise in 3 of 5 folds), consistent with it being limited mainly by overfitting; we did not repeat these ablations for round 2.</p>
+
+<p><b>Error analysis of the GRU (E082)</b> (<code>notebooks/06_error_analysis.ipynb</code>):</p>
+<ul>
+  <li><b>Rare events:</b> five rare types are 6% of examples but 16% of the loss. They are almost never top-1 and get roughly their base-rate probability; they may be unpredictable from the history, but we cannot show it.</li>
+  <li><b>Warnings and checks:</b> MAINTENANCE_CHECK, VIBRATION_WARNING and TEMP_WARNING are 37% of examples and 39% of the loss; this is where a better model would gain most.</li>
+  <li><b>Context:</b> the cutoff position (90–220) has no effect, but the previous event does: loss is 1.04 after RECOVERY and 1.9–2.1 after a rare event. The worst 1% are confident misses on transitions rare in training.</li>
+  <li><b>Calibration</b> holds up to confidence 0.98–1.0, so large losses are not general overconfidence. The GRU beats LightGBM on all 14 classes.</li>
+</ul>
+<figure style="margin:1mm 0 2mm">
+  <img src="../../results/figures/e082_loss_by_class.png" alt="GRU log loss per class" style="width:70%;margin:0 auto">
+  <figcaption style="text-align:center"><b>Figure 3.</b> GRU (E082) log loss per true next event on the CV cutoffs, with each class's share of examples.</figcaption>
+</figure>
+<div class="clear"></div>
+
+<p><b>Error analysis of the final ensemble (E169)</b>, on CV predictions only. It improves on the seed-averaged GRU by 0.0072 in 5/5 folds (top-1 accuracy 0.539 vs 0.537).</p>
+<table>
+<thead><tr><th>True next event</th><th class="n">Share</th><th class="n">GRU (seed-avg.)</th><th class="n">Transformer (seed-avg.)</th><th class="n">Ensemble</th><th class="n">Δ ensemble − GRU (folds worse)</th></tr></thead>
+<tbody>
+<tr><td>SENSOR_RESET</td><td class="n">1.3%</td><td class="n">3.124</td><td class="n">3.056</td><td class="n">3.086</td><td class="n">−0.037 (0/5)</td></tr>
+<tr><td>COOLING_ACTIVATED</td><td class="n">4.5%</td><td class="n">2.197</td><td class="n">2.142</td><td class="n">2.168</td><td class="n">−0.031 (1/5)</td></tr>
+<tr><td>VIBRATION_WARNING</td><td class="n">11.1%</td><td class="n">1.525</td><td class="n">1.510</td><td class="n">1.509</td><td class="n">−0.016 (0/5)</td></tr>
+<tr><td>RECOVERY</td><td class="n">30.9%</td><td class="n">0.452</td><td class="n">0.463</td><td class="n">0.446</td><td class="n">−0.005 (0/5)</td></tr>
+<tr><td>EMERGENCY_STOP</td><td class="n">4.3%</td><td class="n">2.372</td><td class="n">2.453</td><td class="n">2.397</td><td class="n">+0.025 (5/5)</td></tr>
+<tr><td>ROUTINE_CHECK</td><td class="n">0.9%</td><td class="n">3.966</td><td class="n">4.071</td><td class="n">3.995</td><td class="n">+0.028 (5/5)</td></tr>
+</tbody></table>
+<p class="cap"><b>Table 5.</b> Per-class log loss for selected events (full table: <code>results/tables/e169_*.csv</code>).</p>
+
+<ul>
+  <li><b>Where it gains.</b> The largest per-example gains are on mid-rare events where the Transformer beats the GRU, such as SENSOR_RESET and COOLING_ACTIVATED. The Transformer is worse overall but better than the GRU on 8 of 14 events, which is why it gets a weight of 0.33–0.41. On four events (VIBRATION_WARNING, COOLING_FAULT, RECOVERY, TEMP_WARNING) the ensemble beats all three of its members.</li>
+  <li><b>Where it loses.</b> It is worse than the GRU on ROUTINE_CHECK and EMERGENCY_STOP in 5/5 folds: there both LightGBM and the Transformer are worse than the GRU, and one set of weights serves all events. These losses add up to +0.0024, against −0.0097 from the gains.</li>
+  <li><b>What stays the same.</b> It keeps the GRU's failure modes: rare events are still predicted at base rate, and 86% of its worst 1% of predictions are also among the GRU's worst 1%. It is well calibrated (expected calibration error 0.0053 vs 0.0066 for the GRU).</li>
+</ul>
+<figure style="margin:1mm 0 2mm">
+  <img src="../../results/figures/e169_vs_e148_per_class.png" alt="Ensemble gain per class" style="width:70%;margin:0 auto">
+  <figcaption style="text-align:center"><b>Figure 4.</b> Change in log loss of the ensemble (E169) relative to the seed-averaged GRU (E148) per true next event, mean ± std over folds; negative means the ensemble is better.</figcaption>
+</figure>
+
+<h2>7. Final model and test results</h2>
+<p><b>Seed averaging</b> of each network's 3 seeds is a free ensemble: GRU 1.4454 → 1.4362, Transformer R1 1.4957 → 1.4824, R2 1.4575 → 1.4442 (all 5/5 folds). Averaging log-probabilities beat averaging probabilities in 5/5 folds, so we use it everywhere. <b>The ensemble</b> combines log-probabilities with non-negative weights summing to one, fitted on inner-validation predictions only.</p>
+<table>
+<thead><tr><th>Model</th><th class="n">CV log loss</th><th class="n">Δ (fold-paired)</th></tr></thead>
+<tbody>
+<tr><td>Seed-averaged GRU (best single model)</td><td class="n">1.4362</td><td class="n"></td></tr>
+<tr><td>LightGBM + GRU, probability averaging</td><td class="n">1.4337</td><td class="n"></td></tr>
+<tr><td>LightGBM + GRU, log-probability averaging</td><td class="n">1.4328</td><td class="n">−0.0034 vs GRU (5/5)</td></tr>
+<tr><td>LightGBM + GRU + round-1 Transformer</td><td class="n">1.4328</td><td class="n">none (weight 0.003)</td></tr>
+<tr class="best"><td>LightGBM + GRU + round-2 Transformer (final)</td><td class="n">1.4290</td><td class="n">−0.0038 ± 0.0012 vs LightGBM + GRU</td></tr>
+</tbody></table>
+<p class="cap"><b>Table 6.</b> Building the final ensemble.</p>
+<p>The round-2 Transformer joined only under a rule fixed in advance (improvement beyond its seed noise in ≥ 4 of 5 folds); it passed in exactly 4. Fitted weights per fold are 0.09–0.13 (LightGBM), 0.50–0.58 (GRU) and 0.33–0.41 (Transformer). Fitting temperatures and weights on separate halves of the inner systems instead of the same rows changed the score by at most 0.00006. <b>Test predictions</b> do not refit on all data: each fold's models (3 seeds each) predict the test prefixes with that fold's temperatures and weights, and the 5 folds are log-probability averaged, exactly the pipeline CV scored. Test labels are read by one script that scores every family once and refuses to run twice.</p>
+<table>
+<thead><tr><th>Model</th><th class="n">CV log loss</th><th class="n">Test log loss</th><th class="n">Test − CV</th></tr></thead>
+<tbody>
+<tr><td>Uniform</td><td class="n">2.6391</td><td class="n">2.6391</td><td class="n">0.000</td></tr>
+<tr><td>Transition table</td><td class="n">1.7820</td><td class="n">1.8071</td><td class="n">+0.025</td></tr>
+<tr><td>Template logistic regression</td><td class="n">1.7326</td><td class="n">1.7525</td><td class="n">+0.020</td></tr>
+<tr><td>LightGBM</td><td class="n">1.4807</td><td class="n">1.4788</td><td class="n">−0.002</td></tr>
+<tr><td>GRU (seed-averaged)</td><td class="n">1.4362</td><td class="n">1.4507</td><td class="n">+0.015</td></tr>
+<tr><td>Transformer round 2 (seed-averaged)</td><td class="n">1.4442</td><td class="n">1.4510</td><td class="n">+0.007</td></tr>
+<tr class="best"><td>Final ensemble</td><td class="n">1.4290</td><td class="n">1.4414</td><td class="n">+0.012</td></tr>
+</tbody></table>
+<p class="cap"><b>Table 7.</b> Cross-validation versus test.</p>
+<p>The final ensemble scores <b>1.4414</b> on test, 0.31 better than the template and 0.037 better than LightGBM. Every test score is within 0.025 of its CV score (under 0.35 test standard errors of ≈ 0.043) and the ranking matches CV. GRU and Transformer are tied on test (1.4507 vs 1.4510), far below test noise, so CV is the better guide between them.</p>
+
+<h2>8. Generative event-sequence analysis</h2>
+<p><b>Model.</b> Generated steps have no sensor readings, so we trained a separate GRU on events and time gaps only (the inputs of the "events + gaps only" ablation, which kept most predictive skill at 1.4580). It has two heads: the next event, and the time gap given the history <i>and</i> the next event (the EDA showed gaps depend on event type). The gap head is a mixture of 8 log-normals following the intensity-free approach of Shchur et al. (2020), with a floor on each component's spread; gaps on the clipping bounds [0.05, 7.5] are treated as censored (likelihood = probability of being at or beyond the bound). A single-log-normal version serves as an ablation. On fold 0 the generator's event head scores 1.4510 at the cutoffs versus 1.4549 for the plain events-and-gaps GRU (E088), so the gap head does not hurt prediction (single fold and seed, within ≈ 2 seed stds).</p>
+<p><b>Procedure.</b> Trained on fold 0's training systems; its 1,300 validation systems are split into two halves. For each system in one half we draw one prefix with a cutoff uniform on [90, L − 30] (L = system length) so a real 30-event continuation exists, and generate <b>10 continuations of 30 events</b> by ancestral sampling at temperature 1 (sample event, sample its gap, append, repeat; no greedy decoding). <b>References:</b> generated continuations are scored against the real continuations of the other half; "real vs real" scores the first half's real continuations the same way (≈ what a perfect generator would score), and a first-order transition-table sampler is the weak reference. Because the sampler is built from exactly the unigram and bigram counts, it matches them as well as real data does, so only longer patterns and timing separate a good generator from a Markov chain.</p>
+<table>
+<thead><tr><th>Diagnostic (steps 1–30)</th><th>Aspect</th><th class="n">Real vs real</th><th class="n">Transition sampler</th><th class="n">Gen., 8-mixture</th><th class="n">Gen., 1 log-normal</th></tr></thead>
+<tbody>
+<tr><td>Event-frequency JS divergence</td><td>marginal</td><td class="n">0.0020</td><td class="n">0.0019 ± 0.0005</td><td class="n">0.0014 ± 0.0005</td><td class="n">0.0008 ± 0.0004</td></tr>
+<tr><td>Trigram JS divergence</td><td>ordering</td><td class="n">0.0531</td><td class="n">0.0889 ± 0.0017</td><td class="n">0.0530 ± 0.0017</td><td class="n">0.0518 ± 0.0011</td></tr>
+<tr><td>Distinct 4-grams (target: real)</td><td>diversity</td><td class="n">0.2868</td><td class="n">0.3145 ± 0.0043</td><td class="n">0.2785 ± 0.0034</td><td class="n">0.2778 ± 0.0060</td></tr>
+<tr><td>10-gram overlap w/ training (target: real)</td><td>memorisation</td><td class="n">0.3193</td><td class="n">0.1415 ± 0.0090</td><td class="n">0.3112 ± 0.0068</td><td class="n">0.3121 ± 0.0094</td></tr>
+<tr><td>Burst-length W1 distance</td><td>timing</td><td class="n">0.0117</td><td class="n">0.0520 ± 0.0074</td><td class="n">0.0130 ± 0.0064</td><td class="n">0.0318 ± 0.0076</td></tr>
+<tr><td>Log-gap W1 distance</td><td>timing</td><td class="n">0.0146</td><td class="n">0.0246 ± 0.0041</td><td class="n">0.0079 ± 0.0018</td><td class="n">0.0680 ± 0.0032</td></tr>
+</tbody></table>
+<p class="cap"><b>Table 8.</b> Generation diagnostics, mean ± std over the 10 rollouts. Lower is better for divergences/distances; for diversity and overlap the target is the real value. The real-vs-real floor is a single draw, so values slightly below it are noise.</p>
+<p>The mixture generator is at the floor on ordering (trigram JS 0.0530 vs 0.0531) while the transition sampler is far above it (0.0889). Real held-out continuations already share ≈ 93% of 5-grams and 32% of 10-grams with training, so memorisation would show as overlap clearly above that; the generator's 0.311 is at the real level, with near-real diversity (0.279 vs 0.287 distinct 4-grams). The single log-normal orders events equally well but its timing is far worse (log-gap distance 0.068 vs 0.008, worse burst lengths).</p>
+<figure style="margin:1mm 0 0.5mm">
+  <img src="../../results/figures/report_6_generator_diagnostics.png" alt="Generator diagnostics">
+  <figcaption><b>Figure 5.</b> Generated vs real continuations on fold 0 (mean ± std over 10 rollouts); dashed line = real-vs-real floor. Both generators sit at the floor on ordering and memorisation, but only the 8-component mixture also matches timing.</figcaption>
+</figure>
+<table style="margin-top:2.4mm">
+<thead><tr><th>Temperature</th><th class="n">Trigram JS</th><th class="n">Transition L1</th><th class="n">Distinct 4-grams</th><th class="n">10-gram overlap</th><th class="n">Identical rollouts (steps 1–10)</th></tr></thead>
+<tbody>
+<tr><td>real vs real</td><td class="n">0.0531</td><td class="n">0.0920</td><td class="n">0.2868</td><td class="n">0.3193</td><td class="n">–</td></tr>
+<tr><td>0.8</td><td class="n">0.0642</td><td class="n">0.1674</td><td class="n">0.2044</td><td class="n">0.4461</td><td class="n">9.0%</td></tr>
+<tr class="best"><td>1.0</td><td class="n">0.0530</td><td class="n">0.0925</td><td class="n">0.2785</td><td class="n">0.3112</td><td class="n">3.3%</td></tr>
+<tr><td>1.2</td><td class="n">0.0679</td><td class="n">0.1859</td><td class="n">0.3506</td><td class="n">0.1986</td><td class="n">0.9%</td></tr>
+</tbody></table>
+<p class="cap"><b>Table 9.</b> Effect of sampling temperature (8-component generator).</p>
+<p>Temperature 1 is the best setting, at the floor on both ordering and diversity. At 0.8 the generator becomes repetitive and copies more from training; at 1.2 it is more diverse than real data but loses ordering quality, with a transition error about twice the floor.</p>
+<p><b>Longer horizons.</b> We generated 10 continuations of <b>100 events</b> for the 622 fold-0 systems with ≥ 100 real events after the prefix. Ordering, memorisation, overall gaps and burst lengths stay at the real level in every 10-event block, with no steady degradation. We did find these smaller failure modes:</p>
+<ul>
+  <li><b>Rare events are under-generated.</b> SENSOR_RESET appears 13–16% less often than in real data, and PRESSURE_WARNING 19% less often in the first 10 steps, matching the base-rate behaviour found in the error analysis.</li>
+  <li><b>A late drift is missed.</b> After about 50 events real sequences contain fewer RECOVERY events, but the generator keeps producing them at the earlier rate.</li>
+  <li><b>Rollouts are too similar early on and slightly repetitive.</b> 4% of rollouts from the same prefix are identical over the first 10 steps (0.5% for the transition sampler); distinct 4-grams are ≈ 3% below real and long loops are a bit more common (43.5% of rollouts vs 41.6%).</li>
+  <li><b>Timing errors for some events.</b> The gap before RECOVERY is 2.2× the real-vs-real distance, and before VIBRATION_WARNING 1.7×.</li>
+</ul>
+<p><b>Example</b> (randomly drawn, not selected): system TR01401, prefix of 93 events, first 12 generated steps. Names are shortened to four letters per word (COOL_FAUL = COOLING_FAULT, MAIN_CHEC = MAINTENANCE_CHECK).</p>
+<pre class="roll">prefix (last 5): RECO VIBR_WARN TEMP_WARN COOL_FAUL COOL_FAUL
+real:            COOL_FAUL COOL_FAUL COOL_FAUL COOL_FAUL MAIN_CHEC TEMP_WARN COOL_FAUL TEMP_WARN COOL_FAUL MAIN_CHEC TEMP_WARN VIBR_WARN
+generated 1:     COOL_FAUL COOL_FAUL COOL_FAUL COOL_FAUL MAIN_CHEC TEMP_WARN TEMP_WARN EMER_STOP TEMP_WARN VIBR_WARN MAIN_CHEC COOL_FAUL
+generated 2:     COOL_FAUL COOL_FAUL COOL_FAUL COOL_ACTI LOAD_DECR COOL_FAUL MAIN_CHEC TEMP_WARN MAIN_CHEC COOL_FAUL TEMP_WARN COOL_ACTI
+generated 3:     COOL_FAUL COOL_FAUL COOL_FAUL TEMP_WARN COOL_ACTI MAIN_CHEC MAIN_CHEC SENS_RESE TEMP_WARN COOL_ACTI TEMP_WARN TEMP_WARN</pre>
+<p>All three continue the cooling-fault burst and then move to checks and warnings as the real sequence does, each by its own path; rollout 1 matches the first six real events. Later in the 30 steps rollout 3 drifts into a long RECOVERY run absent from the real sequence (more examples: <code>results/tables/report_6_generation_examples.md</code>). Overall the generator is realistic in marginals and local transitions and mostly over longer ranges; its weaknesses are rare events and slow life-cycle changes it cannot see without sensors.</p>
+
+<h2>9. Limitations and conclusion</h2>
+<p>The largest gains came from validation and representation choices, not tuning: history features improved LightGBM by 0.24, a GRU on the raw sequence added 0.035, and seed averaging plus ensembling about 0.01 more. The main limitations are:</p>
+<ul>
+  <li><b>Rare events.</b> Models predict them only at base rate and the generator under-produces them; we cannot tell whether a better model could predict them or whether they are random in the simulation.</li>
+  <li><b>Ablation interactions.</b> One-factor-at-a-time ablations miss interactions, as the position-embedding result shows; round 2 had no full-history trial with position embeddings to measure it.</li>
+  <li><b>Reduced ablations.</b> The LightGBM feature-group ablations used 25% of training rows, so effect sizes may differ with full data and are not directly comparable with the GRU ablations.</li>
+  <li><b>Two rounds for the Transformer.</b> Both rounds had the same budget and were ranked on the inner split, but the Transformer received more total search effort than the other models.</li>
+  <li><b>Generator inputs.</b> The generator sees only events and gaps, so it cannot follow slow, sensor-visible changes such as the late RECOVERY drift.</li>
+  <li><b>Test noise.</b> With 900 test systems (standard error ≈ 0.04), small differences cannot be confirmed on test, so decisions rest on cross-validation.</li>
+</ul>
+<p>With more time we would add a TCN (Bai et al., 2018) and neural point-process models such as the Neural Hawkes process (Mei &amp; Eisner, 2017), and give the generator system-state information during long rollouts.</p>
+<h2>10. Reproducibility</h2>
+<p><code>jobs/run_all_chain.py</code> regenerates every number from the raw CSVs as chained SLURM jobs, in <code>final</code> mode (final models, test predictions and score, ≈ 2 h) or <code>full</code> mode (every reported experiment, ≈ 11.4 h). Data are SHA-256 checked, packages pinned (torch 2.9.1, LightGBM 4.6.0, scikit-learn 1.8.0), and GPU training uses fixed seeds and deterministic kernels; laptop and cluster validation agreed to 1.6 × 10<sup>−8</sup>. Each experiment id (e.g. E082) has a row in <code>experiments/experiment_log.csv</code> and a JSON record, and a pytest suite checks leakage, sequence-model causality, and that only the test-scoring stage reads test labels.</p>
+
+<div class="page-break refs">
+<h2>AI-use statement</h2>
+<p style="padding-left:0;text-indent:0">We used Anthropic's Claude to plan the project, to write and run code through Claude Code, and to draft this report. All design decisions were reviewed and approved by us, and all reported numbers come from the experiment log in the repository.</p>
+<h2>References</h2>
+<p>Bai, S., Kolter, J. Z., &amp; Koltun, V. (2018). An empirical evaluation of generic convolutional and recurrent networks for sequence modeling. arXiv:1803.01271.</p>
+<p>Cho, K., et al. (2014). Learning phrase representations using RNN encoder–decoder for statistical machine translation. EMNLP.</p>
+<p>Guo, C., Pleiss, G., Sun, Y., &amp; Weinberger, K. Q. (2017). On calibration of modern neural networks. ICML.</p>
+<p>Ke, G., et al. (2017). LightGBM: A highly efficient gradient boosting decision tree. NeurIPS.</p>
+<p>Mei, H., &amp; Eisner, J. (2017). The neural Hawkes process: A neurally self-modulating multivariate point process. NeurIPS.</p>
+<p>Shchur, O., Biloš, M., &amp; Günnemann, S. (2020). Intensity-free learning of temporal point processes. ICLR.</p>
+<p>Vaswani, A., et al. (2017). Attention is all you need. NeurIPS.</p>
+<p>Xiong, R., et al. (2020). On layer normalization in the Transformer architecture. ICML.</p>
+</div>
+
+</body></html>

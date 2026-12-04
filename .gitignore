@@ -32,3 +32,10 @@ experiments/experiment_log.lock
 .dist/
 .vscode/
 /models/
+
+# Local study/archive material and submission build artifacts
+/study_materials/
+/submission.zip
+/submission.zip.sha256
+/submission.zip.tmp
+/outputs_*/
