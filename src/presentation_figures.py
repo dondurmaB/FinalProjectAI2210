@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 from matplotlib.patches import FancyBboxPatch, Rectangle
 
-from src.data import OUTPUT_ROOT, REPO_ROOT
+from src.data import OUTPUT_ROOT, results_path
 from src.experiment_log import load_run
 from src.features import EVENTS
 from src.plot_style import AQUA, BLUE, GRID, INK, MODEL_COLOURS, MUTED, ORANGE, style_axes
@@ -44,12 +44,8 @@ plt.rcParams.update({
 
 
 def table(name: str, **kwargs) -> pd.DataFrame:
-    """A results table, from the output root first, then the tracked copy."""
-    for root in (OUTPUT_ROOT, REPO_ROOT):
-        path = root / "results" / "tables" / name
-        if path.exists():
-            return pd.read_csv(path, **kwargs)
-    raise FileNotFoundError(name)
+    """Read a results table: the current run's copy if there is one, else the tracked copy (see results_path)."""
+    return pd.read_csv(results_path("tables", name), **kwargs)
 
 
 def save(fig, name):
@@ -204,10 +200,7 @@ ABBREV = {"_".join(w[:4] for w in e.split("_")): e for e in EVENTS}  # as writte
 
 def read_examples() -> dict:
     """{system: (prefix length, {row name: [events]})} from generation_examples_fold0.md."""
-    for root in (OUTPUT_ROOT, REPO_ROOT):
-        path = root / "results" / "tables" / "generation_examples_fold0.md"
-        if path.exists():
-            break
+    path = results_path("tables", "generation_examples_fold0.md")
     out, system = {}, None
     for line in path.read_text().splitlines():
         m = re.match(r"## System (\S+), prefix (\d+)", line)
