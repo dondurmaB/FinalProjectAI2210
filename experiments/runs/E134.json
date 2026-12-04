@@ -1,0 +1,298 @@
+{
+ "date": "2026-11-06",
+ "git_commit": "9804ebf",
+ "exp_id": "E134",
+ "model": "transformer",
+ "features": "event embedding + other categorical embeddings + 16 sensors + missing masks + log gap; history window 32",
+ "validation": "5-fold GroupKFold (seed 2210), fold 0 only (development); 5 frozen cutoffs/system, prefix 90-220 (data/splits/folds_cutoffs.csv); early stopping and temperature on the LightGBM inner 10% of training-fold systems at prefix 90-220; train on all positions",
+ "hyperparameters": {
+  "model_params": {
+   "event_dim": 64,
+   "cat_dim": 4,
+   "d_model": 256,
+   "layers": 4,
+   "heads": 8,
+   "ff_mult": 2,
+   "dropout": 0.2,
+   "positions": true
+  },
+  "inputs": {
+   "categoricals": true,
+   "sensors": true,
+   "time": true,
+   "lgbm_features": false
+  },
+  "window": 32,
+  "train": {
+   "batch_size": 32,
+   "lr": 0.0017,
+   "weight_decay": 0.0,
+   "max_epochs": 60,
+   "patience": 6,
+   "lr_patience": 2,
+   "grad_clip": 1.0,
+   "warmup_steps": 200
+  }
+ },
+ "val_logloss": 1.4996094994968157,
+ "val_logloss_testlike": 1.4474615088621352,
+ "val_testlike_std": "",
+ "test_logloss": "",
+ "notes": "random-search trial 12: {'model_params.d_model': 256, 'model_params.layers': 4, 'model_params.heads': 8, 'model_params.ff_mult': 2, 'model_params.dropout': 0.2, 'model_params.event_dim': 64, 'train.lr': 0.0017, 'train.weight_decay': 0.0, 'train.batch_size': 32, 'window': 32, 'model_params.positions': True}; temperature scaling \u0394 -0.0006, ECE 0.0159 -> 0.0099",
+ "host": "gpu-01",
+ "slurm_job_id": "280763",
+ "details": {
+  "cutoff_per_fold": {
+   "0": 1.4474615088621352
+  },
+  "calibrated_per_fold": {
+   "0": 1.4468593419960702
+  },
+  "all_positions_per_fold": {
+   "0": 1.4996094994968157
+  },
+  "per_seed": {
+   "0": {
+    "cutoff_per_fold": {
+     "0": 1.4474615088621352
+    },
+    "calibrated_per_fold": {
+     "0": 1.4468593419960702
+    }
+   }
+  },
+  "seed_means": {
+   "0": 1.4474615088621352
+  },
+  "folds": [
+   0
+  ],
+  "seeds": [
+   0
+  ],
+  "ece_uncalibrated": 0.015853852176251217,
+  "ece_temperature": 0.009949878301898144,
+  "temperature_delta": {
+   "delta": -0.0006021668660649571
+  },
+  "fold_records": [
+   {
+    "seed": 0,
+    "fold": 0,
+    "best_epoch": 16,
+    "epochs": 22,
+    "inner_val_logloss": 1.442908944162388,
+    "temperature": 1.0254010431774312,
+    "history": [
+     {
+      "epoch": 1,
+      "train_loss": 1.753417159541256,
+      "inner_val_loss": 1.549309483388366,
+      "lr": 0.0017,
+      "seconds": 3.8
+     },
+     {
+      "epoch": 2,
+      "train_loss": 1.583842374550957,
+      "inner_val_loss": 1.5043300187238844,
+      "lr": 0.0017,
+      "seconds": 3.8
+     },
+     {
+      "epoch": 3,
+      "train_loss": 1.5603396339985738,
+      "inner_val_loss": 1.4869123523376704,
+      "lr": 0.0017,
+      "seconds": 4.1
+     },
+     {
+      "epoch": 4,
+      "train_loss": 1.5462803321509262,
+      "inner_val_loss": 1.4753930770224897,
+      "lr": 0.0017,
+      "seconds": 4.3
+     },
+     {
+      "epoch": 5,
+      "train_loss": 1.5369115645403257,
+      "inner_val_loss": 1.4712155384105399,
+      "lr": 0.0017,
+      "seconds": 3.9
+     },
+     {
+      "epoch": 6,
+      "train_loss": 1.5303847277297231,
+      "inner_val_loss": 1.4574763151948882,
+      "lr": 0.0017,
+      "seconds": 4.1
+     },
+     {
+      "epoch": 7,
+      "train_loss": 1.524529036252107,
+      "inner_val_loss": 1.463746510555172,
+      "lr": 0.0017,
+      "seconds": 4.2
+     },
+     {
+      "epoch": 8,
+      "train_loss": 1.5195105806496927,
+      "inner_val_loss": 1.4558675423309257,
+      "lr": 0.0017,
+      "seconds": 4.1
+     },
+     {
+      "epoch": 9,
+      "train_loss": 1.51527641870889,
+      "inner_val_loss": 1.4575704342959177,
+      "lr": 0.0017,
+      "seconds": 3.9
+     },
+     {
+      "epoch": 10,
+      "train_loss": 1.5103256928882447,
+      "inner_val_loss": 1.4571769107060977,
+      "lr": 0.0017,
+      "seconds": 4.1
+     },
+     {
+      "epoch": 11,
+      "train_loss": 1.5068060829669232,
+      "inner_val_loss": 1.4473454310753204,
+      "lr": 0.0017,
+      "seconds": 4.1
+     },
+     {
+      "epoch": 12,
+      "train_loss": 1.5028760805934633,
+      "inner_val_loss": 1.450424372932832,
+      "lr": 0.0017,
+      "seconds": 4.0
+     },
+     {
+      "epoch": 13,
+      "train_loss": 1.5004667225436177,
+      "inner_val_loss": 1.4503711401744461,
+      "lr": 0.0017,
+      "seconds": 4.0
+     },
+     {
+      "epoch": 14,
+      "train_loss": 1.496734358704415,
+      "inner_val_loss": 1.4456402189060267,
+      "lr": 0.0017,
+      "seconds": 4.0
+     },
+     {
+      "epoch": 15,
+      "train_loss": 1.4937447634160332,
+      "inner_val_loss": 1.4456161730460928,
+      "lr": 0.0017,
+      "seconds": 3.8
+     },
+     {
+      "epoch": 16,
+      "train_loss": 1.4910455508839815,
+      "inner_val_loss": 1.442908944162388,
+      "lr": 0.0017,
+      "seconds": 3.8
+     },
+     {
+      "epoch": 17,
+      "train_loss": 1.4869877326901257,
+      "inner_val_loss": 1.4559383932601782,
+      "lr": 0.0017,
+      "seconds": 3.9
+     },
+     {
+      "epoch": 18,
+      "train_loss": 1.4840811463133905,
+      "inner_val_loss": 1.4561559745945236,
+      "lr": 0.0017,
+      "seconds": 3.9
+     },
+     {
+      "epoch": 19,
+      "train_loss": 1.480970550793028,
+      "inner_val_loss": 1.4440374377601735,
+      "lr": 0.00085,
+      "seconds": 4.0
+     },
+     {
+      "epoch": 20,
+      "train_loss": 1.4633738867802957,
+      "inner_val_loss": 1.4436307298413098,
+      "lr": 0.00085,
+      "seconds": 4.1
+     },
+     {
+      "epoch": 21,
+      "train_loss": 1.457936599360782,
+      "inner_val_loss": 1.4511971784058557,
+      "lr": 0.00085,
+      "seconds": 4.0
+     },
+     {
+      "epoch": 22,
+      "train_loss": 1.4540257917323656,
+      "inner_val_loss": 1.4531087184157305,
+      "lr": 0.000425,
+      "seconds": 4.1
+     }
+    ],
+    "all_positions_logloss": 1.4996094994968157,
+    "n_inner_train": 4680,
+    "n_inner_val": 520,
+    "n_num_inputs": 33,
+    "n_params": 2210382,
+    "seconds": 94.1
+   }
+  ],
+  "config": {
+   "model": "transformer",
+   "window": 32,
+   "inputs": {
+    "categoricals": true,
+    "sensors": true,
+    "time": true,
+    "lgbm_features": false
+   },
+   "model_params": {
+    "event_dim": 64,
+    "cat_dim": 4,
+    "d_model": 256,
+    "layers": 4,
+    "heads": 8,
+    "ff_mult": 2,
+    "dropout": 0.2,
+    "positions": true
+   },
+   "train": {
+    "batch_size": 32,
+    "lr": 0.0017,
+    "weight_decay": 0.0,
+    "max_epochs": 60,
+    "patience": 6,
+    "lr_patience": 2,
+    "grad_clip": 1.0,
+    "warmup_steps": 200
+   },
+   "folds": [
+    0
+   ],
+   "seeds": [
+    0
+   ]
+  },
+  "device": "cuda",
+  "torch": "2.9.1+cu128",
+  "cuda": "12.8",
+  "cudnn": 91002,
+  "cpu_threads": 8,
+  "gpu": "NVIDIA RTX 5000 Ada Generation",
+  "cuda_visible_devices": "6",
+  "gpu_memory_free_gb": 30.9,
+  "gpu_memory_total_gb": 31.5,
+  "seconds": 94.4,
+  "oom_retries": []
+ }
+}

@@ -1,0 +1,38 @@
+{
+ "date": "2026-11-05",
+ "git_commit": "10312c2",
+ "exp_id": "E006",
+ "model": "template_logreg",
+ "features": "current row: 6 categoricals + raw numerics",
+ "validation": "5-fold GroupKFold (seed 2210); 5 frozen cutoffs/system, prefix 90-220 matched to test (data/splits/folds_cutoffs.csv); train on all positions",
+ "hyperparameters": {
+  "max_iter": 400
+ },
+ "val_logloss": 1.788340135887355,
+ "val_logloss_testlike": 1.7326059022178188,
+ "val_testlike_std": 0.004844081550765779,
+ "test_logloss": "",
+ "notes": "baseline re-scored on frozen folds",
+ "host": "ws-l1-004",
+ "slurm_job_id": "278355",
+ "details": {
+  "cutoff_per_fold": {
+   "0": 1.7356235309873749,
+   "1": 1.7357478636321646,
+   "2": 1.7311005132030561,
+   "3": 1.7358369267224598,
+   "4": 1.7247206765440395
+  },
+  "all_positions_per_fold": {
+   "0": 1.7907218431462928,
+   "1": 1.7900117760755603,
+   "2": 1.7903587876908198,
+   "3": 1.7846067168828097,
+   "4": 1.7860015556412918
+  },
+  "all_positions_std": 0.0028261829611911458,
+  "n_cutoff_examples": 32500,
+  "train_positions": "all positions",
+  "seconds": 188.1
+ }
+}

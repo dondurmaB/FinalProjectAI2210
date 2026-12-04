@@ -1,0 +1,11 @@
+# Test predictions (src/predict_test.py, DECISIONS #45), scored once by src/test_score.py.
+# Each final model family, by the experiment whose fold and seed models its final run saved, and
+# whether it is reported temperature-scaled (rule #32).
+families:
+  LightGBM: {exp: E056, temperature: false}
+  GRU: {exp: E082, temperature: true}
+  Transformer: {exp: E146, temperature: true}  # rule #49 (job 276825): lower inner-validation loss than E113, 5/5 folds
+# How seeds, and then folds, are combined: probability | log-probability (DECISIONS #44).
+averaging: log-probability
+# The final ensemble (DECISIONS #47; the second-round Transformer joins only under the rule of #46).
+ensemble: {members: [LightGBM, GRU, Transformer], method: log-probability}  # #47; E146 joined under rule #46 (job 276825)

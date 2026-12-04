@@ -1,0 +1,129 @@
+{
+ "date": "2026-11-06",
+ "git_commit": "9804ebf",
+ "exp_id": "E169",
+ "model": "ensemble",
+ "features": "LightGBM E056 + GRU E082 + Transformer E146 (sequence models temperature-scaled, seeds log-averaged), log-probability",
+ "validation": "5-fold GroupKFold (seed 2210), folds [0, 1, 2, 3, 4]; the members' frozen-cutoff predictions (data/splits/folds_cutoffs.csv); weights and temperatures fitted on each fold's inner-validation predictions only (inner 10% of training-fold systems, prefix 90-220)",
+ "hyperparameters": {
+  "members": {
+   "LightGBM": "E056",
+   "GRU": "E082",
+   "Transformer": "E146"
+  },
+  "combination": "log-probability"
+ },
+ "val_logloss": "",
+ "val_logloss_testlike": 1.4290477242138564,
+ "val_testlike_std": 0.0071409738583032055,
+ "test_logloss": "",
+ "notes": "inclusion rule #46: \u0394 vs LightGBM + GRU -0.00375 \u00b1 0.00118, 4/5 folds beyond the seed noise: joins",
+ "host": "ws-l1-001",
+ "slurm_job_id": "280765",
+ "details": {
+  "cutoff_per_fold": {
+   "0": 1.420576051056276,
+   "1": 1.4395953641495667,
+   "2": 1.4250375753959494,
+   "3": 1.4312396116769062,
+   "4": 1.428790018790584
+  },
+  "lightgbm_gru_per_fold": {
+   "0": 1.4257574449496422,
+   "1": 1.442045106034069,
+   "2": 1.4287384060052042,
+   "3": 1.4359004173145449,
+   "4": 1.4315306016747988
+  },
+  "paired_delta": {
+   "delta": -0.003746670981795397,
+   "delta_std": 0.0011822025720295546,
+   "same_sign_folds": 5,
+   "n_folds": 5,
+   "per_fold": {
+    "0": -0.0051813938933662484,
+    "1": -0.002449741884502421,
+    "2": -0.003700830609254746,
+    "3": -0.00466080563763871,
+    "4": -0.0027405828842148594
+   }
+  },
+  "seed_noise": {
+   "0": 0.0005779918918546532,
+   "1": 0.0009192996757599671,
+   "2": 0.0026692136435635468,
+   "3": 0.005736537649472496,
+   "4": 0.0018075011574636808
+  },
+  "joins": true,
+  "weights": [
+   {
+    "seed": null,
+    "fold": 0,
+    "LightGBM": 0.1250846118959252,
+    "GRU": 0.5217520023097386,
+    "Transformer": 0.35316338579433615
+   },
+   {
+    "seed": null,
+    "fold": 1,
+    "LightGBM": 0.09004173620400302,
+    "GRU": 0.4952430354830522,
+    "Transformer": 0.4147152283129447
+   },
+   {
+    "seed": null,
+    "fold": 2,
+    "LightGBM": 0.09014591410824196,
+    "GRU": 0.5804017889806906,
+    "Transformer": 0.3294522969110675
+   },
+   {
+    "seed": null,
+    "fold": 3,
+    "LightGBM": 0.1048029470246769,
+    "GRU": 0.5459802088040132,
+    "Transformer": 0.3492168441713099
+   },
+   {
+    "seed": null,
+    "fold": 4,
+    "LightGBM": 0.12376517472397164,
+    "GRU": 0.49811811834180875,
+    "Transformer": 0.3781167069342196
+   }
+  ],
+  "transformer_choice_rule_49": {
+   "inner_logloss_per_fold": {
+    "E113": {
+     "0": 1.467107270225255,
+     "1": 1.4834935046193722,
+     "2": 1.4594090079786028,
+     "3": 1.4769873776217068,
+     "4": 1.4708960845682697
+    },
+    "E146": {
+     "0": 1.4263554769826514,
+     "1": 1.4415754915037144,
+     "2": 1.4245879351567179,
+     "3": 1.4356348417219718,
+     "4": 1.4291723000754717
+    }
+   },
+   "chosen": "E146",
+   "paired_delta": {
+    "delta": -0.040113439914535885,
+    "delta_std": 0.0029917259806970923,
+    "same_sign_folds": 5,
+    "n_folds": 5,
+    "per_fold": {
+     "0": -0.040751793242603584,
+     "1": -0.04191801311565779,
+     "2": -0.03482107282188496,
+     "3": -0.04135253589973509,
+     "4": -0.04172378449279801
+    }
+   }
+  }
+ }
+}

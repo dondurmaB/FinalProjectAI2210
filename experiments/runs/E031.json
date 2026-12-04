@@ -1,0 +1,78 @@
+{
+ "date": "2026-11-05",
+ "git_commit": "10312c2",
+ "exp_id": "E031",
+ "model": "lightgbm",
+ "features": "current+position+lags+counts+recency+time+sensors+missing (166 cols)",
+ "validation": "5-fold GroupKFold (seed 2210); 5 frozen cutoffs/system, prefix 90-220 matched to test (data/splits/folds_cutoffs.csv); early stopping on inner 10% of training-fold systems at prefix 90-220; train on positions with prefix >= 30",
+ "hyperparameters": {
+  "objective": "multiclass",
+  "learning_rate": 0.1,
+  "num_leaves": 31,
+  "min_data_in_leaf": 100,
+  "feature_fraction": 0.8,
+  "bagging_fraction": 0.8,
+  "bagging_freq": 1,
+  "lambda_l2": 1.0,
+  "max_bin": 255,
+  "train_fraction": 0.25,
+  "early_stopping_rounds": 50,
+  "inner_val_frac": 0.1
+ },
+ "val_logloss": 1.5655413592414615,
+ "val_logloss_testlike": 1.5121643668853015,
+ "val_testlike_std": 0.006965497803597936,
+ "test_logloss": "",
+ "notes": "ablation: train only on positions with prefix >= 30",
+ "host": "ws-l1-004",
+ "slurm_job_id": "278356",
+ "details": {
+  "cutoff_per_fold": {
+   "0": 1.5057108260811451,
+   "1": 1.523655505738212,
+   "2": 1.5076672084436624,
+   "3": 1.5119562197257042,
+   "4": 1.5118320744377838
+  },
+  "all_positions_per_fold": {
+   "0": 1.5670202008341103,
+   "1": 1.5667957133029304,
+   "2": 1.5664922763303355,
+   "3": 1.5613532100918446,
+   "4": 1.5660453956480862
+  },
+  "best_iteration_per_fold": {
+   "0": 75,
+   "1": 80,
+   "2": 80,
+   "3": 75,
+   "4": 82
+  },
+  "inner_val_logloss_per_fold": {
+   "0": 1.495177934392419,
+   "1": 1.5163777249804526,
+   "2": 1.4942625654446617,
+   "3": 1.5058932122924291,
+   "4": 1.499772047260018
+  },
+  "n_train_rows_per_fold": {
+   "0": 181364,
+   "1": 181558,
+   "2": 181610,
+   "3": 181621,
+   "4": 181457
+  },
+  "group_gain_share": {
+   "current": 0.13945989136663992,
+   "position": 0.0032979399525121045,
+   "lags": 0.055902995494100834,
+   "counts": 0.0904136805136805,
+   "recency": 0.5724689585280762,
+   "time": 0.019486559302674126,
+   "sensors": 0.11860750802733401,
+   "missing": 0.0003624668149822052
+  },
+  "n_features": 166,
+  "seconds": 119.6
+ }
+}

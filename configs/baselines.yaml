@@ -1,5 +1,5 @@
 # Sanity-check baselines (experiments E001-E003).
-seed: 2210
+seed: 2210  # the template's random seed; the same value as SEED in src/validation.py
 
 validation:
   scheme: group_holdout        # template split: 20% of sequences held out

@@ -15,7 +15,11 @@ depends on position (EDA §3). A model can win there and lose on the test.
 - Training uses every row of the training-fold sequences, because more supervision is cheap and
   does not leak.
 - Validation scores only test-like prediction points. In each validation sequence, draw R = 5
-  cutoffs with prefix length uniform in 90–220, and predict the event right after each cutoff.
+  cutoffs from its valid range [90, min(220, length − 1)], and predict the event right after each
+  cutoff. Cutoff lengths are weighted so that, pooled over all systems, they are uniform on 90–220
+  like the test prefixes (KS p = 0.89). Plain per-system uniform sampling would skew them early
+  (median 129 vs 155), because 77% of systems are shorter than 221 events. See
+  `notebooks/02_validation.ipynb`.
   The 900 test prefixes span 90–220 (median 155, close to uniform). The spec's upper bound of 250
   is never reached. Every training sequence has 120–250 events, so all of them have valid cutoffs.
   The draw is seeded and frozen in a file, so every model is scored on the same points.
@@ -111,22 +115,75 @@ One factor at a time, on the final pipeline, with the CV protocol:
 
 ## 6. Generative analysis
 
-- **Generator:** reduced D1 (GRU) on events + log time gaps only, because sensors are unknown after
-  the first generated step. Two heads: a softmax over the next event and a log-normal mixture over
-  the next gap.
-- **Sampling:** ancestral sampling at temperature 1.0 (the main setting), compared with T = 0.7
-  and top-p = 0.9. No greedy decoding.
-- **Setup:** 300 held-out validation sequences, cut at a test-like position, each with at least 50
-  real events after the cut. 10 rollouts × 50 steps per prefix.
-- **Diagnostics** (generated vs real continuations, each reported at horizons 1–10 / 11–25 / 26–50):
-  1. *Marginal:* JS divergence between event-frequency distributions.
-  2. *Ordering:* JS divergence of bigram and trigram distributions, plus the L1 distance between
-     transition matrices.
-  3. *Diversity/memorisation:* distinct-n, the duplicate rate among the 10 rollouts of a prefix,
-     and the normalised edit distance from each rollout to its nearest training subsequence.
-  4. *Timing:* Wasserstein distance on log gaps, and the burst-length distribution.
-- **References:** a first-order Markov sampler (does the model learn more than local
-  transitions?) and real-vs-real (two disjoint sets of real continuations) as the noise floor.
+### Generator (approved 2026-10-30, DECISIONS #35)
+
+- **Inputs:** events + log time gaps only, the input set of E088, because sensors and the other
+  categoricals are unknown once the model starts feeding back its own samples.
+- **Factorisation:** p(next event, next gap | history) = p(event | history) · p(gap | history, event).
+  Sampling draws the event first, then its gap, because the EDA showed that gap length depends on
+  the event type.
+- **Gap model:** a mixture of 8 log-normals (a mixture of 8 normals over the log gap), with a
+  lower limit on each component's spread so that no component collapses into a spike. Ablation: a
+  single log-normal (the same code with 1 component).
+- **Training:** the shared loop (`src/train_seq.py`) with the loss taken from the model: event
+  cross-entropy plus gap negative log-likelihood. Early stopping on their sum, on the inner split.
+  Trained on all 5 folds, so its event head is scored at the frozen cutoffs and paired against
+  E088 (same inputs, no gap head). That answers whether modelling time costs or helps event
+  prediction.
+
+### Evaluation protocol (proposed)
+
+**Prefixes and continuations.** The test set has no real continuations, so generation is evaluated
+on held-out validation systems:
+- **Which systems:** fold 0's 1,300 validation systems, with the generator trained on fold 0's
+  training systems (inner split for early stopping, as always).
+- **Cutoffs:** one prefix per system, drawn with a fixed seed uniformly from [90, L − 30], where L is
+  the system's length. This keeps prefixes in the test-like range and leaves exactly 30 real events
+  after every cut. The frozen scoring cutoffs are not reused, because some of them leave fewer than
+  30 real events.
+- **Continuation length:** 30 events. Every training system has at least 120 events, so every
+  validation system qualifies. A 50-event horizon would drop the shorter systems and bias the
+  sample towards long ones.
+- **Samples:** 10 rollouts of 30 events per prefix (13,000 generated continuations), with a fixed
+  sampling seed.
+
+**Sampling.**
+- **Main setting:** plain ancestral sampling at temperature 1 for both the event and the gap: every
+  step samples from the model's own distribution, with no greedy decoding and no top-k/top-p, as the
+  spec requires.
+- **Side analysis:** a temperature sweep on the event distribution (T = 0.7, 1.0, 1.3), to show the
+  trade-off between fidelity and diversity.
+
+**Diagnostics.** Generated continuations are compared with the real ones. Population-level
+diagnostics are also reported per horizon block: steps 1–10, 11–20 and 21–30.
+1. **Marginal:** JS divergence between the event-frequency distributions.
+2. **Ordering:** JS divergence of the bigram and trigram distributions, and the L1 distance between
+   transition matrices. Each continuation's first bigram starts at the last prefix event.
+3. **Diversity:**
+   - unique n-gram ratio (distinct n-grams over all n-grams, n = 1–4);
+   - duplicate rate, the share of a prefix's 10 rollouts that are identical to another of them.
+4. **Memorisation:** nearest-neighbour similarity to fold 0's training systems:
+   - the share of generated 5-grams and 10-grams that occur verbatim in a training system;
+   - the longest exact match between a continuation and any training system (rolling hashes of
+     training n-grams, binary search on n).
+   - Real held-out continuations, which the model never saw, give the natural level of overlap.
+     Copying shows up as overlap well above that level.
+5. **Timing:**
+   - Wasserstein-1 distance between log-gap distributions, overall and per event type for the most
+     common types;
+   - the burst-length distribution, where a burst is a maximal run of consecutive gaps shorter than
+     the training fold's 20th-percentile gap.
+
+**Reference points.** Each diagnostic gets a scale from two baselines:
+- **Perfect generator (real vs real):** split fold 0's validation systems at random into halves A and
+  B, and compare B's real continuations with A's. That is the noise floor. To match sample sizes,
+  the generator is scored the same way: one rollout per system of half B against A's real
+  continuations, repeated over the 10 rollouts (mean ± std).
+- **Weak generator:** a first-order transition-table sampler fitted on fold 0's training systems,
+  with gaps drawn from the training fold's empirical log-gap distribution for the sampled event
+  type. A generator is only interesting if it is clearly closer to the floor than this sampler.
+- Per-prefix diagnostics (the duplicate rate) have no real-vs-real counterpart, because each prefix
+  has only one real continuation. There, the weak sampler and the temperature sweep give the scale.
 
 ## 7. Calibration
 

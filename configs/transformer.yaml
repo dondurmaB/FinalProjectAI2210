@@ -1,0 +1,72 @@
+# Causal Transformer (model D2), run by src/train_seq.py with the same protocol as the GRU
+# (DECISIONS #24-#29): fold-0 random search of 24 trials ranked by inner-validation score, then the
+# reported configurations on all 5 folds.
+
+base:
+  model: transformer
+  # Full history, as for the GRU (DECISIONS #25); the position embedding covers 256 steps.
+  window: 256
+  # The final GRU's inputs (E082): adding the LightGBM features did not help the GRU (E083).
+  inputs: {categoricals: true, sensors: true, time: true, lgbm_features: false}
+  model_params: {event_dim: 32, cat_dim: 4, d_model: 128, layers: 3, heads: 4, ff_mult: 4, dropout: 0.1}
+  # Transformers train poorly without a short learning-rate warmup (about 3 epochs at batch 64).
+  train: {batch_size: 64, lr: 0.0005, weight_decay: 0.01, max_epochs: 60, patience: 6, lr_patience: 2,
+          grad_clip: 1.0, warmup_steps: 200}
+  folds: [0]
+  seeds: [0]
+
+# Random search on fold 0 (E089-E112). Trial 0 is the base configuration above.
+search:
+  first_id: 89
+  n_trials: 24
+  space:
+    model_params.d_model: [64, 128, 192, 256]
+    model_params.layers: [2, 3, 4, 6]
+    model_params.heads: [2, 4, 8]
+    model_params.ff_mult: [2, 4]
+    model_params.dropout: [0.0, 0.1, 0.2, 0.3]
+    model_params.event_dim: [16, 32, 64]
+    train.lr: {log_uniform: [0.0001, 0.002]}
+    train.weight_decay: [0.0, 0.01, 0.1]
+    train.batch_size: [32, 64, 128]
+
+# Reported runs (all 5 folds). E113 = the configuration of the best search trial by inner-validation
+# score (E091, trial 2). Ablations (DECISIONS #39) use seed 0 and are compared fold by fold with E113's
+# seed-0 run; the seed spread of E113 is the noise yardstick.
+runs:
+  E113:
+    notes: "final Transformer: config of search trial 2 (E091), 5 folds x 3 seeds"
+    model_params: {event_dim: 32, cat_dim: 4, d_model: 192, layers: 6, heads: 4, ff_mult: 4, dropout: 0.3}
+    train: {batch_size: 32, lr: 0.00079, weight_decay: 0.0}
+    folds: [0, 1, 2, 3, 4]
+    seeds: [0, 1, 2]
+  E114:
+    extends: E113
+    notes: "ablation: no sensors (and no sensor missing masks), seed 0"
+    inputs: {sensors: false}
+    seeds: [0]
+  E115:
+    extends: E113
+    notes: "ablation: no time gaps, seed 0"
+    inputs: {time: false}
+    seeds: [0]
+  E116:
+    extends: E113
+    notes: "ablation: history window 32 events, seed 0"
+    window: 32
+    seeds: [0]
+  E117:
+    extends: E113
+    notes: "ablation: history window 128 events, seed 0"
+    window: 128
+    seeds: [0]
+  E118:
+    extends: E113
+    notes: "ablation: events + time gaps only (the generator's inputs), seed 0"
+    inputs: {categoricals: false, sensors: false}
+    seeds: [0]
+  E119:
+    extends: E113
+    notes: "ablation: no position embeddings (order only through the causal mask and the gap inputs), seed 0"
+    model_params: {positions: false}
+    seeds: [0]

@@ -1,0 +1,164 @@
+{
+ "date": "2026-11-06",
+ "git_commit": "9804ebf",
+ "exp_id": "E157",
+ "model": "ensemble",
+ "features": "LightGBM E056 + GRU E082 temperature-scaled, per seed + Transformer E113 temperature-scaled, per seed; probability averaging",
+ "validation": "5-fold GroupKFold (seed 2210), folds [0, 1, 2, 3, 4]; the members' frozen-cutoff predictions (data/splits/folds_cutoffs.csv); weights and temperatures fitted on each fold's inner-validation predictions only (inner 10% of training-fold systems, prefix 90-220)",
+ "hyperparameters": {
+  "members": {
+   "LightGBM": "E056",
+   "GRU": "E082",
+   "Transformer": "E113"
+  },
+  "member_temperature": {
+   "LightGBM": false,
+   "GRU": true,
+   "Transformer": true
+  },
+  "seed_averaging": {
+   "LightGBM": null,
+   "GRU": null,
+   "Transformer": null
+  },
+  "combination": "probability",
+  "weights": "convex, per fold (and per seed for per-seed members), fitted on inner validation"
+ },
+ "val_logloss": "",
+ "val_logloss_testlike": 1.4390648847593108,
+ "val_testlike_std": 0.0062131317368350775,
+ "test_logloss": "",
+ "notes": "\u0394 vs GRU alone -0.0063 \u00b1 0.0010 (5/5 folds); table ensemble.csv",
+ "host": "ws-l1-001",
+ "slurm_job_id": "280765",
+ "details": {
+  "cutoff_per_fold": {
+   "0": 1.4323500450727888,
+   "1": 1.4482401746161468,
+   "2": 1.4349236096574594,
+   "3": 1.441718341936327,
+   "4": 1.4380922525138313
+  },
+  "paired_delta_vs_best_single": {
+   "reference": "GRU",
+   "delta": -0.006290522283707256,
+   "delta_std": 0.0010059020538812234,
+   "same_sign_folds": 5,
+   "n_folds": 5,
+   "per_fold": {
+    "0": -0.00595210189206119,
+    "1": -0.006032217698170639,
+    "2": -0.005271095329165476,
+    "3": -0.007970636465120862,
+    "4": -0.006226560034018114
+   }
+  },
+  "weights": [
+   {
+    "seed": 0,
+    "fold": 0,
+    "LightGBM": 0.23070333683454863,
+    "GRU": 0.716711562353854,
+    "Transformer": 0.05258510081159735
+   },
+   {
+    "seed": 0,
+    "fold": 1,
+    "LightGBM": 0.20170777096951753,
+    "GRU": 0.7382070231224909,
+    "Transformer": 0.06008520590799168
+   },
+   {
+    "seed": 0,
+    "fold": 2,
+    "LightGBM": 0.17831876598418286,
+    "GRU": 0.7313623488582672,
+    "Transformer": 0.0903188851575499
+   },
+   {
+    "seed": 0,
+    "fold": 3,
+    "LightGBM": 0.2326478988971607,
+    "GRU": 0.7480901114791592,
+    "Transformer": 0.019261989623680094
+   },
+   {
+    "seed": 0,
+    "fold": 4,
+    "LightGBM": 0.23307250091202525,
+    "GRU": 0.7451445286902644,
+    "Transformer": 0.021782970397710384
+   },
+   {
+    "seed": 1,
+    "fold": 0,
+    "LightGBM": 0.2566454528291253,
+    "GRU": 0.7394575552798511,
+    "Transformer": 0.003896991891023548
+   },
+   {
+    "seed": 1,
+    "fold": 1,
+    "LightGBM": 0.1961232899257216,
+    "GRU": 0.7396069965688995,
+    "Transformer": 0.06426971350537897
+   },
+   {
+    "seed": 1,
+    "fold": 2,
+    "LightGBM": 0.178577940964209,
+    "GRU": 0.7598375854478602,
+    "Transformer": 0.061584473587930885
+   },
+   {
+    "seed": 1,
+    "fold": 3,
+    "LightGBM": 0.22558079667662556,
+    "GRU": 0.7353297165504483,
+    "Transformer": 0.03908948677292607
+   },
+   {
+    "seed": 1,
+    "fold": 4,
+    "LightGBM": 0.22636897236024744,
+    "GRU": 0.7112496736262457,
+    "Transformer": 0.06238135401350687
+   },
+   {
+    "seed": 2,
+    "fold": 0,
+    "LightGBM": 0.25410233605977195,
+    "GRU": 0.7202050833560367,
+    "Transformer": 0.025692580584191337
+   },
+   {
+    "seed": 2,
+    "fold": 1,
+    "LightGBM": 0.21028272862852526,
+    "GRU": 0.7488141522519667,
+    "Transformer": 0.04090311911950813
+   },
+   {
+    "seed": 2,
+    "fold": 2,
+    "LightGBM": 0.1912801596185049,
+    "GRU": 0.7359198955057751,
+    "Transformer": 0.07279994487572007
+   },
+   {
+    "seed": 2,
+    "fold": 3,
+    "LightGBM": 0.23439740308878693,
+    "GRU": 0.699840700638906,
+    "Transformer": 0.06576189627230716
+   },
+   {
+    "seed": 2,
+    "fold": 4,
+    "LightGBM": 0.22452980794828095,
+    "GRU": 0.6973806470496443,
+    "Transformer": 0.07808954500207484
+   }
+  ]
+ }
+}

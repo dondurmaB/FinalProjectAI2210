@@ -1,0 +1,38 @@
+{
+ "date": "2026-11-05",
+ "git_commit": "10312c2",
+ "exp_id": "E012",
+ "model": "template_logreg",
+ "features": "current row: 6 categoricals + raw numerics",
+ "validation": "5-fold GroupKFold (seed 2210); 5 cutoffs/system uniform within each system's range 90-220 (scheme a; sensitivity only, not the frozen file); train on all positions",
+ "hyperparameters": {
+  "max_iter": 400
+ },
+ "val_logloss": 1.788340135887355,
+ "val_logloss_testlike": 1.7368879828376553,
+ "val_testlike_std": 0.014660972788273328,
+ "test_logloss": "",
+ "notes": "cutoff-scheme sensitivity",
+ "host": "ws-l1-004",
+ "slurm_job_id": "278355",
+ "details": {
+  "cutoff_per_fold": {
+   "0": 1.7333753602718072,
+   "1": 1.7601530500787048,
+   "2": 1.7246733767653528,
+   "3": 1.725101317142421,
+   "4": 1.7411368099299904
+  },
+  "all_positions_per_fold": {
+   "0": 1.7907218431462928,
+   "1": 1.7900117760755603,
+   "2": 1.7903587876908198,
+   "3": 1.7846067168828097,
+   "4": 1.7860015556412918
+  },
+  "all_positions_std": 0.0028261829611911458,
+  "n_cutoff_examples": 32500,
+  "train_positions": "all positions",
+  "seconds": 189.8
+ }
+}

@@ -1,0 +1,4 @@
+model,run,CV log loss,std over folds
+uniform,E004,2.639057329615259,0.0
+transition table,E005,1.782033726224143,0.006005878176130741
+template logistic regression,E006,1.7326059022178188,0.004844081550765779

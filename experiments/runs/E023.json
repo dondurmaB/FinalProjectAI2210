@@ -1,0 +1,77 @@
+{
+ "date": "2026-11-05",
+ "git_commit": "10312c2",
+ "exp_id": "E023",
+ "model": "lightgbm",
+ "features": "position+lags+counts+recency+time+sensors+missing (143 cols)",
+ "validation": "5-fold GroupKFold (seed 2210); 5 frozen cutoffs/system, prefix 90-220 matched to test (data/splits/folds_cutoffs.csv); early stopping on inner 10% of training-fold systems at prefix 90-220; train on all positions",
+ "hyperparameters": {
+  "objective": "multiclass",
+  "learning_rate": 0.1,
+  "num_leaves": 31,
+  "min_data_in_leaf": 100,
+  "feature_fraction": 0.8,
+  "bagging_fraction": 0.8,
+  "bagging_freq": 1,
+  "lambda_l2": 1.0,
+  "max_bin": 255,
+  "train_fraction": 0.25,
+  "early_stopping_rounds": 50,
+  "inner_val_frac": 0.1
+ },
+ "val_logloss": 1.551006586654624,
+ "val_logloss_testlike": 1.51179803531697,
+ "val_testlike_std": 0.006147638205466614,
+ "test_logloss": "",
+ "notes": "ablation: full minus current",
+ "host": "ws-l1-004",
+ "slurm_job_id": "278356",
+ "details": {
+  "cutoff_per_fold": {
+   "0": 1.5052739285406593,
+   "1": 1.5186403531016088,
+   "2": 1.509693311977694,
+   "3": 1.5179717681009584,
+   "4": 1.5074108148639294
+  },
+  "all_positions_per_fold": {
+   "0": 1.553087977758215,
+   "1": 1.5516135407050442,
+   "2": 1.5526129882869844,
+   "3": 1.5466150760436124,
+   "4": 1.5511033504792648
+  },
+  "best_iteration_per_fold": {
+   "0": 95,
+   "1": 91,
+   "2": 82,
+   "3": 88,
+   "4": 86
+  },
+  "inner_val_logloss_per_fold": {
+   "0": 1.4950776857638033,
+   "1": 1.513390808861838,
+   "2": 1.4937537005125172,
+   "3": 1.5068512198964168,
+   "4": 1.4993596167556544
+  },
+  "n_train_rows_per_fold": {
+   "0": 215296,
+   "1": 215630,
+   "2": 215780,
+   "3": 215635,
+   "4": 215470
+  },
+  "group_gain_share": {
+   "position": 0.006256299742812831,
+   "lags": 0.0737666818631323,
+   "counts": 0.10681593604354687,
+   "recency": 0.6549689064987546,
+   "time": 0.02069572538285141,
+   "sensors": 0.1370661604254156,
+   "missing": 0.0004302900434864115
+  },
+  "n_features": 143,
+  "seconds": 131.4
+ }
+}

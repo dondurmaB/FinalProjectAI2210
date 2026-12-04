@@ -1,0 +1,78 @@
+{
+ "date": "2026-11-05",
+ "git_commit": "10312c2",
+ "exp_id": "E013",
+ "model": "lightgbm",
+ "features": "current+position+lags+counts+recency+time+sensors+missing (166 cols)",
+ "validation": "5-fold GroupKFold (seed 2210); 5 frozen cutoffs/system, prefix 90-220 matched to test (data/splits/folds_cutoffs.csv); early stopping on inner 10% of training-fold systems at prefix 90-220; train on all positions",
+ "hyperparameters": {
+  "objective": "multiclass",
+  "learning_rate": 0.1,
+  "num_leaves": 31,
+  "min_data_in_leaf": 100,
+  "feature_fraction": 0.8,
+  "bagging_fraction": 0.8,
+  "bagging_freq": 1,
+  "lambda_l2": 1.0,
+  "max_bin": 255,
+  "train_fraction": 0.25,
+  "early_stopping_rounds": 50,
+  "inner_val_frac": 0.1
+ },
+ "val_logloss": 1.5477693598773743,
+ "val_logloss_testlike": 1.5084262549977856,
+ "val_testlike_std": 0.00650475206414105,
+ "test_logloss": "",
+ "notes": "full features, 25% rows; reference for ablations",
+ "host": "ws-l1-004",
+ "slurm_job_id": "278356",
+ "details": {
+  "cutoff_per_fold": {
+   "0": 1.5027648191483178,
+   "1": 1.5170949383468637,
+   "2": 1.504833498389936,
+   "3": 1.5136672395525417,
+   "4": 1.503770779551268
+  },
+  "all_positions_per_fold": {
+   "0": 1.5505349776423938,
+   "1": 1.5483202225987165,
+   "2": 1.549334498904461,
+   "3": 1.5423804619249597,
+   "4": 1.5482766383163404
+  },
+  "best_iteration_per_fold": {
+   "0": 81,
+   "1": 86,
+   "2": 86,
+   "3": 86,
+   "4": 99
+  },
+  "inner_val_logloss_per_fold": {
+   "0": 1.4935463788956709,
+   "1": 1.5113477289900148,
+   "2": 1.489483446763021,
+   "3": 1.5027607141530845,
+   "4": 1.496976415818166
+  },
+  "n_train_rows_per_fold": {
+   "0": 215296,
+   "1": 215630,
+   "2": 215780,
+   "3": 215635,
+   "4": 215470
+  },
+  "group_gain_share": {
+   "current": 0.1242689714257659,
+   "position": 0.005746444101210358,
+   "lags": 0.05905085883803546,
+   "counts": 0.10797537667638142,
+   "recency": 0.5695668207204228,
+   "time": 0.019317573197550956,
+   "sensors": 0.11370052803647,
+   "missing": 0.0003734270041629299
+  },
+  "n_features": 166,
+  "seconds": 146.9
+ }
+}
