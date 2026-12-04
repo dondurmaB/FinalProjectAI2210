@@ -12,9 +12,10 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from src.data import OUTPUT_ROOT, REPO_ROOT
+from src.data import OUTPUT_ROOT, REPO_ROOT, results_path
 from src.evaluation import paired_delta
 from src.experiment_log import load_run, run_json_path
+from src.plot_style import INK, MODEL_COLOURS, MUTED, style_axes
 
 TABLES = OUTPUT_ROOT / "results" / "tables"
 FIGURES = OUTPUT_ROOT / "results" / "figures"
@@ -129,19 +130,7 @@ def lgbm_ablations() -> pd.DataFrame:
     return out
 
 
-# Figure style: categorical slots in a fixed order (GRU blue, Transformer orange, LightGBM aqua), text
-# in neutral ink, recessive grid; static PNGs for the report.
-SERIES = {"GRU": "#2a78d6", "Transformer": "#eb6834", "LightGBM": "#1baf7a"}
-INK, MUTED, GRID = "#0b0b0b", "#52514e", "#e4e3df"
-
-
-def _axes(ax):
-    for side in ("top", "right", "left"):
-        ax.spines[side].set_visible(False)
-    ax.spines["bottom"].set_color(MUTED)
-    ax.tick_params(colors=MUTED, labelcolor=INK, length=0)
-    ax.grid(axis="x", color=GRID, linewidth=0.8)
-    ax.set_axisbelow(True)
+# Figures: static PNGs for the report. Colours and axis style come from src/plot_style.py.
 
 
 def model_figure(table: pd.DataFrame):
@@ -150,13 +139,13 @@ def model_figure(table: pd.DataFrame):
     t = table.sort_values("CV log loss", ascending=False).reset_index(drop=True)
     fig, ax = plt.subplots(figsize=(7, 0.45 * len(t) + 1.2))
     for i, r in t.iterrows():
-        color = SERIES.get(r["model"], MUTED)
+        color = MODEL_COLOURS.get(r["model"], MUTED)
         ax.scatter([r["CV log loss"]], [i], s=60, color=color, edgecolors="white", linewidths=2, zorder=3)
         ax.annotate(f"{r['CV log loss']:.4f}", (r["CV log loss"], i), xytext=(0, 8), textcoords="offset points",
                     ha="center", fontsize=8, color=MUTED)
     ax.set_yticks(range(len(t)), [f"{m} ({e})" for m, e in zip(t["model"], t["run"])])
     ax.set_xlabel("cutoff log loss, mean over the 5 folds (lower is better)", color=MUTED)
-    _axes(ax)
+    style_axes(ax)
     fig.tight_layout()
     fig.savefig(FIGURES / "report_3_model_comparison.png", dpi=200)
     plt.close(fig)
@@ -171,13 +160,13 @@ def ablation_figure(table: pd.DataFrame):
     for f in fams:
         rows = table[table[f"{f} Δ"].notna()]
         y = rows.index.to_numpy() + offset[f]
-        ax.errorbar(rows[f"{f} Δ"], y, xerr=rows[f"{f} Δ std"], fmt="o", ms=6, color=SERIES[f], ecolor=SERIES[f],
-                    elinewidth=2, capsize=0, label=f, mec="white", mew=1.5)
+        ax.errorbar(rows[f"{f} Δ"], y, xerr=rows[f"{f} Δ std"], fmt="o", ms=6, color=MODEL_COLOURS[f],
+                    ecolor=MODEL_COLOURS[f], elinewidth=2, capsize=0, label=f, mec="white", mew=1.5)
     ax.axvline(0, color=MUTED, linewidth=1)
     ax.set_yticks(range(len(table)), table["ablation"])
     ax.invert_yaxis()
     ax.set_xlabel("Δ log loss vs the final model, fold-paired (± std over folds)\n> 0 = the ablation is worse", color=MUTED)
-    _axes(ax)
+    style_axes(ax)
     ax.legend(frameon=False, loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2, labelcolor=INK)
     fig.tight_layout()
     fig.savefig(FIGURES / "report_4_seq_ablations.png", dpi=200)
@@ -199,12 +188,12 @@ def generator_figure(table: pd.DataFrame):
         row = table.loc[(metric, "1-30")]
         ax.axvline(row["real B vs A"], color=MUTED, linestyle="--", linewidth=1)
         for i, c in enumerate(samplers):
-            ax.errorbar(row[c], i, xerr=row.get(c + " std", 0), fmt="o", ms=6, color=SERIES["GRU"], elinewidth=2,
+            ax.errorbar(row[c], i, xerr=row.get(c + " std", 0), fmt="o", ms=6, color=MODEL_COLOURS["GRU"], elinewidth=2,
                         capsize=0, mec="white", mew=1.5)
         ax.set_yticks(range(len(samplers)), [names[c] for c in samplers] if ax in axes[:, 0] else [""] * len(samplers))
         ax.set_ylim(len(samplers) - 0.5, -0.5)
         ax.set_title(label, color=INK, fontsize=10)
-        _axes(ax)
+        style_axes(ax)
         ax.tick_params(axis="x", labelsize=8)
     fig.suptitle("Generated vs real continuations, fold 0 (dashed: real vs real)", color=INK, fontsize=11)
     fig.tight_layout()
@@ -240,15 +229,12 @@ def main():
                      ("generation_stress_fold0.csv", "report_6_generator_stress.csv"),
                      ("generation_stress_extras_fold0.csv", "report_6_generator_stress_extras.csv"),
                      ("generation_stress_events_fold0.csv", "report_6_generator_stress_events.csv")):
-        for root in (OUTPUT_ROOT, REPO_ROOT):
-            if (root / "results" / "tables" / src).exists():
-                shutil.copyfile(root / "results" / "tables" / src, TABLES / dst)
-                break
-    for root in (OUTPUT_ROOT, REPO_ROOT):
-        gen = root / "results" / "tables" / "generation_diagnostics_fold0.csv"
-        if gen.exists():
-            generator_figure(pd.read_csv(gen, index_col=[0, 1]))
-            break
+        path = results_path("tables", src)
+        if path.exists():
+            shutil.copyfile(path, TABLES / dst)
+    diagnostics = results_path("tables", "generation_diagnostics_fold0.csv")
+    if diagnostics.exists():
+        generator_figure(pd.read_csv(diagnostics, index_col=[0, 1]))
     with pd.option_context("display.width", 250, "display.max_columns", 30, "display.float_format", "{:.4f}".format):
         for name, table in tables.items():
             print(f"\n{name}\n{table}")

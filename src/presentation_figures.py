@@ -25,16 +25,16 @@ import numpy as np
 import pandas as pd
 from matplotlib.patches import FancyBboxPatch, Rectangle
 
-from src.data import OUTPUT_ROOT, REPO_ROOT
+from src.data import OUTPUT_ROOT, results_path
 from src.experiment_log import load_run
 from src.features import EVENTS
+from src.plot_style import AQUA, BLUE, GRID, INK, MODEL_COLOURS, MUTED, ORANGE, style_axes
 
 OUT = OUTPUT_ROOT / "results" / "figures" / "presentation"
-SURFACE, INK, MUTED, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#e4e3df"
-BLUE, ORANGE, AQUA = "#2a78d6", "#eb6834", "#1baf7a"
-NEUTRAL, NEUTRAL_BOX = "#c3c2b7", "#f0efec"
-MODEL = {"GRU": BLUE, "Transformer": ORANGE, "LightGBM": AQUA}
-SIZE = (13.33, 7.5)
+# Colours that only the slides need; the shared ones come from src/plot_style.py.
+SURFACE = "#fcfcfb"  # slide background, a slightly warm white
+NEUTRAL, NEUTRAL_BOX = "#c3c2b7", "#f0efec"  # greys for baselines, box borders and box fills
+SIZE = (13.33, 7.5)  # inches: a 16:9 slide
 
 plt.rcParams.update({
     "font.size": 18, "axes.titlesize": 20, "axes.labelsize": 18, "xtick.labelsize": 16, "ytick.labelsize": 17,
@@ -44,22 +44,8 @@ plt.rcParams.update({
 
 
 def table(name: str, **kwargs) -> pd.DataFrame:
-    """A results table, from the output root first, then the tracked copy."""
-    for root in (OUTPUT_ROOT, REPO_ROOT):
-        path = root / "results" / "tables" / name
-        if path.exists():
-            return pd.read_csv(path, **kwargs)
-    raise FileNotFoundError(name)
-
-
-def _axes(ax, grid="x"):
-    for side in ("top", "right", "left"):
-        ax.spines[side].set_visible(False)
-    ax.spines["bottom"].set_color(MUTED)
-    ax.tick_params(colors=MUTED, labelcolor=INK, length=0)
-    if grid:
-        ax.grid(axis=grid, color=GRID, linewidth=1)
-    ax.set_axisbelow(True)
+    """Read a results table: the current run's copy if there is one, else the tracked copy (see results_path)."""
+    return pd.read_csv(results_path("tables", name), **kwargs)
 
 
 def save(fig, name):
@@ -99,7 +85,7 @@ def pipeline():
         y = top + h - 0.8 - i * 0.85
         ax.add_patch(FancyBboxPatch((5.35, y), 3.0, 0.75, boxstyle="round,pad=0,rounding_size=0.1", facecolor=NEUTRAL_BOX,
                                     edgecolor=NEUTRAL, linewidth=1.5))
-        ax.add_patch(Rectangle((5.35, y), 0.09, 0.75, facecolor=MODEL[name], edgecolor="none"))
+        ax.add_patch(Rectangle((5.35, y), 0.09, 0.75, facecolor=MODEL_COLOURS[name], edgecolor="none"))
         ax.text(5.6, y + 0.5, name, va="center", fontsize=16, fontweight="bold", color=INK)
         ax.text(5.6, y + 0.2, body, va="center", fontsize=12.5, color=MUTED)
         _arrow(ax, 4.95, mid, 5.35, y + 0.375)
@@ -145,7 +131,7 @@ def model_comparison():
         ax.scatter(part["test"], y - 0.12, s=150, color=part["colour"], edgecolors=SURFACE, linewidths=2, zorder=3)
         ax.set_yticks(y, part["model"])
         ax.set_ylim(-0.6, len(part) - 0.4)
-        _axes(ax)
+        style_axes(ax, grid_width=1)
         if zoom:
             for i, r in part.iterrows():
                 ax.annotate(f"{r['test']:.4f}", (r["test"], i - 0.12), xytext=(0, -24), textcoords="offset points",
@@ -181,13 +167,13 @@ def ablations():
             if pd.isna(d):
                 ax.text(0.003, i, "not run", va="center", fontsize=14, color=MUTED)
                 continue
-            ax.errorbar(d, i, xerr=r[f"{fam} Δ std"], fmt="o", ms=11, color=MODEL[fam], ecolor=MODEL[fam], elinewidth=2.5,
-                        capsize=0, mec=SURFACE, mew=2)
+            ax.errorbar(d, i, xerr=r[f"{fam} Δ std"], fmt="o", ms=11, color=MODEL_COLOURS[fam],
+                        ecolor=MODEL_COLOURS[fam], elinewidth=2.5, capsize=0, mec=SURFACE, mew=2)
             if (fam, r["ablation"]) in notable:
                 ax.annotate(f"{d:+.3f}".replace("-", "−"), (d, i), xytext=(0, 13), textcoords="offset points", ha="center",
                             fontsize=14, color=INK)
         ax.set_title(f"{fam}: {label[fam]}", loc="left", color=INK, fontsize=18)
-        _axes(ax)
+        style_axes(ax, grid_width=1)
     axes[0].set_yticks(range(len(t)), t["ablation"])
     fig.supxlabel("Δ log loss, fold-paired, ± std over folds   (< 0: the change helps;  > 0: it hurts)",
                   color=MUTED, fontsize=16)
@@ -214,10 +200,7 @@ ABBREV = {"_".join(w[:4] for w in e.split("_")): e for e in EVENTS}  # as writte
 
 def read_examples() -> dict:
     """{system: (prefix length, {row name: [events]})} from generation_examples_fold0.md."""
-    for root in (OUTPUT_ROOT, REPO_ROOT):
-        path = root / "results" / "tables" / "generation_examples_fold0.md"
-        if path.exists():
-            break
+    path = results_path("tables", "generation_examples_fold0.md")
     out, system = {}, None
     for line in path.read_text().splitlines():
         m = re.match(r"## System (\S+), prefix (\d+)", line)
@@ -297,7 +280,7 @@ def generator_diagnostics():
         ax.set_xlim(lo - pad, hi + pad)
         ax.set_title(f"{title}\n", color=INK, fontsize=16, loc="left")
         ax.text(0, 1.04, note, transform=ax.transAxes, fontsize=13, color=MUTED)
-        _axes(ax)
+        style_axes(ax, grid_width=1)
         ax.tick_params(axis="x", labelsize=13)
         ax.xaxis.set_major_locator(plt.MaxNLocator(3))
     fig.suptitle("Generated vs real continuations: fold 0, 1,300 prefixes × 10 rollouts × 30 events\n"

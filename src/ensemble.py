@@ -38,19 +38,21 @@ from src.data import OUTPUT_ROOT, add_next_event_target, load_train
 from src.evaluation import paired_delta, score_cutoff_predictions
 from src.experiment_log import load_run, log_experiment
 from src.features import EVENTS
-from src.validation import cutoff_examples, load_splits
+from src.validation import MAX_PREFIX, MIN_PREFIX, N_FOLDS, SEED, cutoff_examples, load_splits
 
 PRED_DIR = OUTPUT_ROOT / "results" / "predictions"
 TABLES = OUTPUT_ROOT / "results" / "tables"
 KEYS = ["sequence_id", "prefix_len"]
 METHODS = ("probability", "log-probability")
 EPS = 1e-15
-VALIDATION = ("5-fold GroupKFold (seed 2210), folds [0, 1, 2, 3, 4]; the members' frozen-cutoff predictions "
-              "(data/splits/folds_cutoffs.csv); weights and temperatures fitted on each fold's inner-validation "
-              "predictions only (inner 10% of training-fold systems, prefix 90-220)")
+# Built from the constants in src/validation.py, so the experiment log cannot drift from the real protocol.
+VALIDATION = (f"{N_FOLDS}-fold GroupKFold (seed {SEED}), folds {list(range(N_FOLDS))}; the members' frozen-cutoff "
+              f"predictions (data/splits/folds_cutoffs.csv); weights and temperatures fitted on each fold's "
+              f"inner-validation predictions only (inner 10% of training-fold systems, prefix {MIN_PREFIX}-{MAX_PREFIX})")
 
 
 def next_id(exp_id: str, i: int) -> str:
+    """The experiment id i places after exp_id, e.g. next_id("E151", 3) == "E154"."""
     return f"E{int(exp_id[1:]) + i:03d}"
 
 
@@ -65,24 +67,35 @@ def log_combination(exp_id: str, model: str, features: str, hyperparameters: dic
 
 
 def combine(probas: list, w, method: str) -> np.ndarray:
-    """Weighted combination of the members' [n, 14] probabilities."""
+    """Weighted combination of the members' [n, 14] probabilities, with weights w (w >= 0, sum 1).
+
+    * "probability":     p = sum_m w_m p_m  (a weighted arithmetic mean).
+    * "log-probability": p proportional to exp(sum_m w_m log p_m)  (a weighted geometric mean,
+      renormalised). If one member is sure an event is unlikely, the geometric mean keeps that
+      event unlikely; the arithmetic mean is more forgiving.
+    """
     if method == "probability":
         return sum(wi * p for wi, p in zip(w, probas))
-    z = sum(wi * np.log(np.clip(p, EPS, 1.0)) for wi, p in zip(w, probas))
-    z -= z.max(axis=1, keepdims=True)
-    p = np.exp(z)
+    log_p = sum(wi * np.log(np.clip(p, EPS, 1.0)) for wi, p in zip(w, probas))
+    log_p -= log_p.max(axis=1, keepdims=True)  # for numerical stability, as in a softmax
+    p = np.exp(log_p)
     return p / p.sum(axis=1, keepdims=True)
 
 
 def fit_weights(probas: list, y: np.ndarray, method: str) -> np.ndarray:
-    """Convex weights minimising the log loss of combine(probas, w, method) on labels y."""
+    """The weights (w >= 0, sum 1) that minimise the log loss of combine(probas, w, method) on labels y.
+
+    SLSQP is an optimiser that handles the bounds (0 <= w <= 1) and the constraint (sum = 1). The loss
+    is convex in w, so any starting point leads to the best weights; we still try a few (equal weights,
+    and each member alone) to guard against flat spots, and keep the best result.
+    """
     m, rows = len(probas), np.arange(len(y))
 
     def nll(w):
         return -np.log(np.clip(combine(probas, w, method)[rows, y], EPS, 1.0)).mean()
 
     best = None
-    for start in [np.full(m, 1 / m)] + list(np.eye(m)):  # convex, so any start works; several guard against flat spots
+    for start in [np.full(m, 1 / m)] + list(np.eye(m)):
         res = minimize(nll, start, method="SLSQP", bounds=[(0.0, 1.0)] * m,
                        constraints=[{"type": "eq", "fun": lambda w: w.sum() - 1.0}], options={"ftol": 1e-12, "maxiter": 500})
         if best is None or res.fun < best.fun:
@@ -130,6 +143,7 @@ def average_seeds(per_seed: list, method: str = "probability") -> tuple:
 
 
 def aligned(frames: list) -> bool:
+    """True if all frames predict the same rows (sequence_id, prefix_len, fold) in the same order."""
     return all(f[KEYS + ["fold"]].equals(frames[0][KEYS + ["fold"]]) for f in frames[1:])
 
 
@@ -167,6 +181,7 @@ def evaluate(names: tuple, members: dict, examples: pd.DataFrame, method: str | 
 
 
 def main():
+    # 1. Which members: NAME=EXP_ID[:T][:avg|:logavg] per --member.
     ap = argparse.ArgumentParser(description="Ensembles of the final models, weights fitted on inner validation.")
     ap.add_argument("--member", action="append", required=True,
                     help="NAME=EXP_ID[:T][:avg|:logavg] (T: temperature-scaled; avg/logavg: seeds averaged)")
@@ -181,6 +196,7 @@ def main():
         average = "probability" if "avg" in flags else "log-probability" if "logavg" in flags else None
         spec[name] = (exp_id, "T" in flags, average)
 
+    # 2. Load every member's saved predictions (cutoffs and inner validation).
     train = add_next_event_target(load_train())
     examples = cutoff_examples(train, load_splits())
     targets = train.assign(prefix_len=train["event_index"] + 1)[KEYS + ["target"]]
@@ -191,6 +207,8 @@ def main():
         print(f"{name} ({exp_id}{', temperature-scaled' if scaled else ''}{f', seeds averaged ({average})' if average else ''}): "
               f"seeds {list(members[name])}", flush=True)
 
+    # 3. Each member alone. A single member must reproduce its logged score (a check that the saved
+    #    predictions are read correctly).
     singles = {n: evaluate((n,), members, examples, None)[0] for n in members}
     for n, (exp_id, scaled, average) in spec.items():  # single members must reproduce their logged scores
         if average:
@@ -202,6 +220,8 @@ def main():
     best = min(singles, key=lambda n: np.mean(list(singles[n].values())))
     describe = lambda n: f"{n} {spec[n][0]}" + (" temperature-scaled" if spec[n][1] else "") + \
         (f", seeds averaged ({spec[n][2]})" if spec[n][2] else ", per seed" if list(members[n]) != [None] else "")
+    # 4. Every combination of two or more members, with both combination methods; each is compared
+    #    fold by fold with the best single member, and optionally logged as an experiment.
     rows, all_weights = [], []
     for n, per_fold in singles.items():
         rows.append({"members": n, "method": "single", "per_fold": per_fold})
@@ -222,6 +242,7 @@ def main():
                                     f"({d['same_sign_folds']}/{d['n_folds']} folds); table {'ensemble' + (f'_{args.tag}' if args.tag else '')}.csv",
                                     {"paired_delta_vs_best_single": {"reference": best, **d}, "weights": weights})
                 print(f"{' + '.join(names)}, {method}: {np.mean(list(per_fold.values())):.4f}", flush=True)
+    # 5. The results table and the fitted weights.
     table = []
     for row in rows:
         d = paired_delta(singles[best], row["per_fold"])

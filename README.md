@@ -35,6 +35,16 @@ python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
+**Quick check (a few minutes, CPU only).** With the environment active and the CSVs in `data/`:
+
+```bash
+python -m pytest tests -q   # 61 tests: leakage and causality, ensembles, test-prediction dry run, generator
+```
+
+On a laptop CPU (macOS, Python 3.12.7) all 61 tests pass in about a minute the first time and about
+15 seconds after that. They use small synthetic data, plus the real training data for the leakage
+checks. The full pipeline below takes hours, and the sequence models need a GPU.
+
 ## Reproducing results
 
 With the environment active, one command regenerates everything from the raw CSVs, executing the
@@ -190,6 +200,20 @@ GPU runs execute one after another inside a job.
 | `jobs/` | `run_all_chain.py` (the pipeline as a chain of Slurm jobs) and `stage.sbatch`; development job scripts; `jobs/env.sh` sets up the environment for all of them |
 | `tests/` | Leakage and causality tests, ensembles, the test-prediction dry run, the generator and its diagnostics |
 | `docs/` | Project spec and course template; `CODE_TOUR.md` (how the code fits together), `ORAL_PREP.md`, `SUBMISSION_CHECKLIST.md`, `CODE_REVIEW.md` |
+
+## Reading the code
+
+A suggested order for a first read. Every module starts with a docstring that says what it does and
+why; `docs/CODE_TOUR.md` has the full map.
+
+1. `src/data.py`: the raw files and the next-event target.
+2. `src/validation.py`: grouped folds and test-like cutoffs.
+3. `src/evaluation.py`: log loss and the one scoring path every model goes through.
+4. `src/features.py`, then `src/models/lgbm.py`: the classical model on engineered history features.
+5. `src/seq_data.py`, `src/models/sequence.py`, `src/models/gru.py`, `src/models/transformer.py`, then
+   `src/train_seq.py`: the two deep models and their shared training loop.
+6. `src/calibration.py`, then `src/ensemble.py`: temperature scaling and the final ensemble.
+7. `src/models/generator.py`, `src/generate.py`, then `src/generation_eval.py`: the generative analysis.
 
 ## Rules we follow
 

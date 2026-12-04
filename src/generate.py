@@ -1,8 +1,15 @@
-"""Ancestral sampling of continuations from the generator (PLAN.md §6).
+"""Generating event continuations with the generator, and scoring them (PLAN.md §6).
 
-After a prefix, every step draws the next event from the model's event distribution (temperature 1
-unless asked otherwise), then the gap before it from the mixture gap head given that event, and
-feeds both back as the next step's input. No greedy decoding, no top-k or top-p.
+"Ancestral sampling": start from a real held-out prefix, then repeat for `horizon` steps:
+
+1. ask the model for the probabilities of the next event and draw one event at random from them
+   (temperature 1 unless asked otherwise);
+2. draw the gap before that event from the mixture gap head, given the event;
+3. append (event, gap) to the history and feed it back as the next step's input.
+
+We sample instead of always taking the most likely event ("greedy" decoding): greedy decoding would
+produce the same, overly regular continuation every time. Sampling several continuations per prefix
+shows both the typical behaviour and the variety. No top-k or top-p tricks are used.
 
 The GRU state is carried from step to step, so a rollout costs one GRU step per generated event; a
 test checks that this gives exactly the predictions of a full pass over prefix + continuation.
@@ -44,10 +51,15 @@ N_EXAMPLES, N_EXAMPLE_ROLLOUTS, N_EXAMPLE_HISTORY = 5, 3, 10
 SHORT = {e: "_".join(w[:4] for w in e.split("_")) for e in EVENTS}  # COOLING_FAULT -> COOL_FAUL
 
 
+def format_events(events, log_gaps) -> str:
+    """Events with the gap before each one, e.g. "TEMP_WARN(0.85) COOL_ACTI(1.20)"."""
+    return " ".join(f"{SHORT[EVENTS[event]]}({np.exp(log_gap):.2f})" for event, log_gap in zip(events, log_gaps))
+
+
 def time_inputs(norm_stats: dict, log_gap: torch.Tensor) -> torch.Tensor:
-    """The numeric input of steps with these raw log gaps, built as StepNormaliser builds it when time is
-    the only numeric input: the standardised, clipped log gap, then its missing flag (1 only at a
-    system's first event)."""
+    """The numeric input of steps with these raw log gaps, built exactly as StepNormaliser builds it
+    when time is the only numeric input: the standardised, clipped log gap, then its missing flag
+    (1 only at a system's first event). Generated gaps must be fed back in the same form."""
     if set(norm_stats) != {"time"}:
         raise ValueError("the generator's numeric input must be the log gap alone")
     mean, std, has_nan = (np.asarray(v) for v in norm_stats["time"])
@@ -67,29 +79,45 @@ def sample_continuations(model, norm_stats: dict, data, seq_idx, prefix_len, hor
     logits each step sampled from [n * R, H, 14] (for tests)."""
     model.eval()
     device = next(model.parameters()).device
-    gen = torch.Generator(device=device).manual_seed(seed)
+    rng = torch.Generator(device=device).manual_seed(seed)
     seq_idx, prefix_len = np.asarray(seq_idx), np.asarray(prefix_len)
     events, gaps, all_logits = [], [], []
     for lo in range(0, len(seq_idx), prefixes_per_batch):
-        s, p = seq_idx[lo:lo + prefixes_per_batch], prefix_len[lo:lo + prefixes_per_batch]
-        T = int(p.max())
-        cat = torch.as_tensor(data.cat[s, :T, :1]).to(device)
-        num = time_inputs(norm_stats, torch.as_tensor(data.log_gap[s, :T])).to(device)
-        lengths = torch.as_tensor(p)
+        batch_seqs = seq_idx[lo:lo + prefixes_per_batch]
+        batch_prefix = prefix_len[lo:lo + prefixes_per_batch]
+        longest = int(batch_prefix.max())
+
+        # 1. Read the real prefixes (event type and log gap only) and keep the GRU output and state
+        #    after each prefix's own last event.
+        cat = torch.as_tensor(data.cat[batch_seqs, :longest, :1]).to(device)
+        num = time_inputs(norm_stats, torch.as_tensor(data.log_gap[batch_seqs, :longest])).to(device)
+        lengths = torch.as_tensor(batch_prefix)
         out, state = model.encode(cat, num, lengths=lengths)
-        last = out[torch.arange(len(s), device=device), lengths.to(device) - 1].repeat_interleave(n_rollouts, dim=0)
+        last = out[torch.arange(len(batch_seqs), device=device), lengths.to(device) - 1]
+
+        # 2. Copy every prefix n_rollouts times (rows i*R .. i*R+R-1 belong to prefix i), so the
+        #    rollouts of one prefix can go their own ways.
+        last = last.repeat_interleave(n_rollouts, dim=0)
         state = state.repeat_interleave(n_rollouts, dim=1)
-        ev, lg, lt = [], [], []
+
+        # 3. Generate one step at a time: draw an event, draw its gap, feed both back into the GRU.
+        step_events, step_gaps, step_logits = [], [], []
         for _ in range(horizon):
             logits = model.head(last)
-            e = torch.multinomial(F.softmax(logits / temperature, dim=-1), 1, generator=gen).squeeze(-1)
-            g = model.gap.sample(model.gap(last, e), generator=gen)
-            ev.append(e), lg.append(g), lt.append(logits)
-            o, state = model.encode((e + 1)[:, None, None], time_inputs(norm_stats, g)[:, None, :], state=state)
-            last = o[:, 0]
-        events.append(torch.stack(ev, 1).cpu()), gaps.append(torch.stack(lg, 1).cpu()), all_logits.append(torch.stack(lt, 1).cpu())
-    out = (torch.cat(events).numpy(), torch.cat(gaps).numpy())
-    return out + (torch.cat(all_logits).numpy(),) if return_logits else out
+            probabilities = F.softmax(logits / temperature, dim=-1)
+            event = torch.multinomial(probabilities, 1, generator=rng).squeeze(-1)
+            log_gap = model.gap.sample(model.gap(last, event), generator=rng)
+            step_events.append(event)
+            step_gaps.append(log_gap)
+            step_logits.append(logits)
+            # The new step's input: event code + 1 (code 0 is padding) and the normalised log gap.
+            out, state = model.encode((event + 1)[:, None, None], time_inputs(norm_stats, log_gap)[:, None, :], state=state)
+            last = out[:, 0]
+        events.append(torch.stack(step_events, 1).cpu())
+        gaps.append(torch.stack(step_gaps, 1).cpu())
+        all_logits.append(torch.stack(step_logits, 1).cpu())
+    result = (torch.cat(events).numpy(), torch.cat(gaps).numpy())
+    return result + (torch.cat(all_logits).numpy(),) if return_logits else result
 
 
 def load_generator(exp_id: str, fold: int, seed: int = 0, device="cpu"):
@@ -120,18 +148,17 @@ def examples_markdown(fs, val_idx, data, generated: dict, label: str, seed: int 
     the first N_EXAMPLE_ROLLOUTS generated ones (event, then the gap before it in brackets)."""
     ev, lg = generated
     picks = np.sort(np.random.default_rng(seed).choice(fs.b, N_EXAMPLES, replace=False))
-    show = lambda e, g: " ".join(f"{SHORT[EVENTS[x]]}({np.exp(y):.2f})" for x, y in zip(e, g))
     out = [f"# Example continuations, fold 0, {label}\n",
            "Event (gap before it, in time units). Prefixes drawn at random from half B, not selected.\n"]
     for i in picks:
         s, p = val_idx[i], fs.prefix[i]
         out += [f"## System {data.ids[s]}, prefix {p}\n", "```",
                 f"last {N_EXAMPLE_HISTORY} prefix events: "
-                + show(fs.events[s, p - N_EXAMPLE_HISTORY:p], data.log_gap[s, p - N_EXAMPLE_HISTORY:p]),
-                "real:        " + show(fs.real.events[i], fs.real.log_gaps[i])]
+                + format_events(fs.events[s, p - N_EXAMPLE_HISTORY:p], data.log_gap[s, p - N_EXAMPLE_HISTORY:p]),
+                "real:        " + format_events(fs.real.events[i], fs.real.log_gaps[i])]
         for r in range(N_EXAMPLE_ROLLOUTS):
             row = i * N_ROLLOUTS + r
-            out.append(f"generated {r + 1}: " + show(ev[row], lg[row]))
+            out.append(f"generated {r + 1}: " + format_events(ev[row], lg[row]))
         out += ["```", ""]
     return "\n".join(out)
 
@@ -166,13 +193,12 @@ def stress_test(exp_id: str, fold: int, data, train_idx, val_idx) -> None:
             shares[f"{k} {part}"] = event_shares(c, lo, hi)
     events = pd.DataFrame(shares, index=EVENTS).sort_values("real 1-50", ascending=False)
     events.to_csv(TABLES / f"generation_stress_events_fold{fold}.csv")
-    show = lambda e, g: " ".join(f"{SHORT[EVENTS[x]]}({np.exp(y):.2f})" for x, y in zip(e, g))
     picks = np.sort(np.random.default_rng(SEED).choice(len(keep), N_EXAMPLES, replace=False))
     text = [f"# 100-event continuations, fold {fold}, {exp_id} at temperature 1\n",
             "Event (gap before it). Prefixes drawn at random, not selected.\n"]
     for i in picks:
-        text += [f"## System {data.ids[keep[i]]}, prefix {fs.prefix[i]}\n", "```", "real:        " + show(fs.real.events[i], fs.real.log_gaps[i])]
-        text += [f"generated {r + 1}: " + show(ev[i * N_ROLLOUTS + r], lg[i * N_ROLLOUTS + r]) for r in range(2)] + ["```", ""]
+        text += [f"## System {data.ids[keep[i]]}, prefix {fs.prefix[i]}\n", "```", "real:        " + format_events(fs.real.events[i], fs.real.log_gaps[i])]
+        text += [f"generated {r + 1}: " + format_events(ev[i * N_ROLLOUTS + r], lg[i * N_ROLLOUTS + r]) for r in range(2)] + ["```", ""]
     (TABLES / f"generation_stress_examples_fold{fold}.md").write_text("\n".join(text))
     with pd.option_context("display.width", 250, "display.max_rows", 400, "display.max_columns", 20,
                            "display.float_format", "{:.4f}".format):
