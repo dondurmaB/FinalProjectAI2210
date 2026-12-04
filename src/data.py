@@ -27,6 +27,22 @@ TEST_FILE = "eventflow_test.csv"
 TEST_LABELS_FILE = "eventflow_test_labels.csv"
 
 
+def results_path(*parts: str) -> Path:
+    """Where to read a results file: the copy of the current run if there is one, else the tracked copy.
+
+    Example: results_path("tables", "ensemble.csv") is
+
+        OUTPUT_ROOT/results/tables/ensemble.csv    if that file exists (this run has written it),
+        REPO_ROOT/results/tables/ensemble.csv      otherwise (the copy committed to the repository).
+
+    So the tables and figures can be rebuilt in an empty output folder without rerunning the experiments.
+    The tracked copy may be missing too; a caller that can do without the file checks `.exists()`.
+    Only for reading: new files are always written under OUTPUT_ROOT.
+    """
+    new = OUTPUT_ROOT.joinpath("results", *parts)
+    return new if new.exists() else REPO_ROOT.joinpath("results", *parts)
+
+
 def data_dir() -> Path:
     """The folder with the three CSV files: $EVENTFLOW_DATA_DIR if it is set, otherwise <repo>/data."""
     path = Path(os.environ.get("EVENTFLOW_DATA_DIR", REPO_ROOT / "data"))

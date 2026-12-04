@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from src.data import OUTPUT_ROOT, REPO_ROOT
+from src.data import OUTPUT_ROOT, REPO_ROOT, results_path
 from src.evaluation import paired_delta
 from src.experiment_log import load_run, run_json_path
 from src.plot_style import INK, MODEL_COLOURS, MUTED, style_axes
@@ -229,15 +229,12 @@ def main():
                      ("generation_stress_fold0.csv", "report_6_generator_stress.csv"),
                      ("generation_stress_extras_fold0.csv", "report_6_generator_stress_extras.csv"),
                      ("generation_stress_events_fold0.csv", "report_6_generator_stress_events.csv")):
-        for root in (OUTPUT_ROOT, REPO_ROOT):
-            if (root / "results" / "tables" / src).exists():
-                shutil.copyfile(root / "results" / "tables" / src, TABLES / dst)
-                break
-    for root in (OUTPUT_ROOT, REPO_ROOT):
-        gen = root / "results" / "tables" / "generation_diagnostics_fold0.csv"
-        if gen.exists():
-            generator_figure(pd.read_csv(gen, index_col=[0, 1]))
-            break
+        path = results_path("tables", src)
+        if path.exists():
+            shutil.copyfile(path, TABLES / dst)
+    diagnostics = results_path("tables", "generation_diagnostics_fold0.csv")
+    if diagnostics.exists():
+        generator_figure(pd.read_csv(diagnostics, index_col=[0, 1]))
     with pd.option_context("display.width", 250, "display.max_columns", 30, "display.float_format", "{:.4f}".format):
         for name, table in tables.items():
             print(f"\n{name}\n{table}")
